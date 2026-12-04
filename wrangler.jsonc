@@ -1,0 +1,10 @@
+// Frontend: serves the static game files as a Worker with static assets.
+// Deployed automatically by Cloudflare Workers Builds (project "p2p-tanks") on push.
+// The multiplayer relay is a separate Worker, see cloudflare-worker/.
+{
+  "name": "p2p-tanks",
+  "compatibility_date": "2026-02-24",
+  "assets": {
+    "directory": "."
+  }
+}

@@ -1,0 +1,14 @@
+# Files in the repo root that must NOT be published as static assets
+.git
+.idea
+.DS_Store
+node_modules
+cloudflare-worker
+websockets/server
+wrangler.jsonc
+.assetsignore
+.gitignore
+package.json
+package-lock.json
+peer-server.js
+README.md
