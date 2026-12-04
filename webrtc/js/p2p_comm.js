@@ -15,6 +15,7 @@ var MsgTypePlayerSpawnPoint = 3;
 var MsgTypePlayerBomb       = 4;
 var MsgTypePlayerUpgrade    = 5;
 var MsgTypePlayerHit        = 6;   // a bullet hit a player
+var MsgTypePlayerShoot      = 7;   // a player fired a bullet (visual only for receivers)
 
 /**
  * P2P communication constructor. 
@@ -334,7 +335,7 @@ P2PCommClass.prototype.sendPlayerMetaData = function(receiverId, pl_id, pl_name,
  * Send a message <msg> to all known peers (except self of course).
  */
 P2PCommClass.prototype.sendAll = function(msg) {
-    console.log('sending message of type ' + msg.type + ' to all');
+    if (Conf.peerJsDebug) console.log('sending message of type ' + msg.type + ' to all');
     this._sendSystem({type: 'relay', payload: msg});
 }
 
@@ -342,7 +343,7 @@ P2PCommClass.prototype.sendAll = function(msg) {
  * Send a message <msg> to a peer with id <receiverId>.
  */
 P2PCommClass.prototype.sendTo = function(receiverId, msg) {
-    console.log('sending message of type ' + msg.type + ' to peer ' + receiverId);
+    if (Conf.peerJsDebug) console.log('sending message of type ' + msg.type + ' to peer ' + receiverId);
     this._sendRelay(receiverId, msg);
 }
 
@@ -419,7 +420,7 @@ P2PCommClass.prototype._setupConnectionHandlers = function(conn) {
 P2PCommClass.prototype._incomingData = function(conn, msg) {
     if (!msg || !msg.hasOwnProperty('type')) return;    // it must be a valid message with a type
 
-    console.log('received data from ' + conn.peer + ' with type ' + msg.type);
+    if (Conf.peerJsDebug) console.log('received data from ' + conn.peer + ' with type ' + msg.type);
 
     // get the handler(s) for this type
     var hndl = this._msgHandler[msg.type];

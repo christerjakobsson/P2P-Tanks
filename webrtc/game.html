@@ -3,6 +3,10 @@
 <head>
 <title>P2P Tanks</title>
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8"> 
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta http-equiv="Content-Language" content="en-us"> 
 <meta http-equiv="cache-control" content="max-age=0">
 <meta http-equiv="cache-control" content="no-cache">
@@ -29,6 +33,17 @@
     text-align: center;
   }
   #game { position: relative; }
+  #gameover .again_btn {
+    display: block;
+    margin: 0.6em auto 0;
+    font: bold 0.5em sans-serif;
+    padding: 0.5em 1.2em;
+    min-height: 44px;
+    background: gold;
+    color: black;
+    border: 0;
+    border-radius: 6px;
+  }
 </style>
 
 <script type="text/javascript" src="js/lib/jquery-2.0.2.min.js"></script>
@@ -49,10 +64,7 @@
 <script type="text/javascript" src="js/bomb.js"></script>	
 <script type="text/javascript" src="js/bullet.js"></script>	
 <script type="text/javascript" src="js/controls.js"></script>	
-
-<!-- MINIFIED SOURCES FOR DEPLOYMENT: -->
-<script type="text/javascript" src="js/conf.js"></script>
-<!--<script type="text/javascript" src="js/bomberman.min.js"></script>-->
+<script type="text/javascript" src="js/touch.js"></script>
 
 </head> 
  
@@ -64,7 +76,10 @@
 	<div id="lounge">
 		<h2>Controls</h2>
 
-		<ul>
+		<p class="touch_only">Touch: drag the <strong>joystick</strong> up/down to drive and left/right to turn. Hold <strong>FIRE</strong> to shoot.
+			In Hotseat mode on one phone, Player 2 uses the pad on the opposite side of the screen.</p>
+
+		<ul class="keyboard_only">
 			<li><strong>Player 1 (Arrow keys):</strong> ← → to rotate, ↑ ↓ to move, <kbd>B</kbd> to shoot.</li>
 			<li><strong>Player 2 / Hotseat (WSAD):</strong> A D to rotate, W S to move, <kbd>X</kbd> to shoot.</li>
 			<li>In <em>Multiplayer (Online)</em> mode both players share arrow keys.</li>
@@ -75,10 +90,15 @@
 
 			<p>Player ID: <span id="player_id"></span> <em>(<span id="player_conn_status" class="status_unknown">wait...</span>)</em></p>
 
+			<p id="invite" style="display:none">
+				<button id="invite_btn" type="button">Invite a friend (share link)</button>
+				<span id="invite_status"></span>
+			</p>
+
 			<form id="save_player_form" action="#">
 				<label for="name">Name:</label> <input id="name" name="name" type="text" value="" disabled="disabled"><br>
 				<br>
-				<label for="ready">Are you ready?<label> <input id="ready" name="ready" value="ready" type="checkbox"><br>
+				<label for="ready">Are you ready?</label> <input id="ready" name="ready" value="ready" type="checkbox"><br>
 			</form>
 		</div>
 		<div id="singleplayer_conf">

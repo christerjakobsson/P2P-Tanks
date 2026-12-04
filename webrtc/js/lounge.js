@@ -19,6 +19,7 @@ function LoungeClass(mode) {
 	this._p2pComm 		= null;
 	this._playerManager = null;
 	this._ownPlayer		= null;
+	this._gameStarted	= false;
 }
 
 /**
@@ -49,6 +50,8 @@ LoungeClass.prototype._setupSP = function() {
 
 	// bind handlers
 	$('#singleplayer_start_btn').click(function() {	// click on 'Go!' button
+		if (this._gameStarted) return;
+		this._gameStarted = true;
 		$('#lounge').hide();
 		init('game');	// start the game
 	}.bind(this));
@@ -96,10 +99,37 @@ LoungeClass.prototype._setupMP = function(joinId) {
 		if (joinId !== 0) {	// join a player
 			this._p2pComm.joinPeer(joinId);
 		}
+
+		this._setupInviteLink(joinId !== 0 ? joinId : id);
 	}.bind(this), function(err) {			// error action for creating a new peer
 		$('#player_conn_status').text('oops!');
 		$('#player_conn_status').removeClass('status_unknown').addClass('not_ok');
 	}.bind(this));
+}
+
+/**
+ * Show an invite link for the room hosted by <hostId>. On phones the native
+ * share sheet is used, otherwise the link is copied to the clipboard.
+ */
+LoungeClass.prototype._setupInviteLink = function(hostId) {
+	var url = location.origin + location.pathname + '?mode=' + GameModeMultiPlayer + '&join_id=' + encodeURIComponent(hostId);
+	var btn = $('#invite_btn');
+	var status = $('#invite_status');
+
+	$('#invite').show();
+	btn.off('click').on('click', function() {
+		if (navigator.share) {
+			navigator.share({title: 'P2P Tanks', text: 'Join my P2P Tanks game!', url: url}).catch(function() {});
+		} else if (navigator.clipboard && window.isSecureContext) {
+			navigator.clipboard.writeText(url).then(function() {
+				status.text('Link copied!');
+			}, function() {
+				window.prompt('Copy this link:', url);
+			});
+		} else {
+			window.prompt('Copy this link:', url);
+		}
+	});
 }
 
 /**
@@ -207,7 +237,9 @@ LoungeClass.prototype._addPlayerToList = function(id, playerName, playerColor) {
 	// create the new element
 	var list = $('#playerlist > ul');
 	var htmlId = 'playerlist_id_' + id;
-	var elem = '<li id="' + htmlId + '" class="not_ok"><span style="background-color:' + playerColor + '">&nbsp;&nbsp;&nbsp;</span>&nbsp;' + playerName + '</li>';
+	var elem = $('<li class="not_ok"></li>').attr('id', htmlId);
+	elem.append($('<span class="color_swatch"></span>').css('background-color', playerColor));
+	elem.append($('<span class="player_name"></span>').text(playerName));
 	list.append(elem);
 }
 
@@ -228,20 +260,21 @@ LoungeClass.prototype._updatePlayerList = function(id, playerName, status) {
 		}
 	}
 
-	if (numReady === numPlayers) {	// everybody's ready!!
-		$('#lounge').hide();
-		init('game');				// so let's start the game
-	}
-
-	// update html
+	// update html (as text, never as HTML: the name comes from another peer)
 	var elem = $('#playerlist_id_' + id);
-	var children = elem.children();
-	elem.html('&nbsp;' + playerName).prepend(children);
+	elem.find('.player_name').text(playerName);
 
 	if (status === PlayerStatusNotReady) {
 		elem.removeClass('ok').addClass('not_ok');
 	} else if (status === PlayerStatusReady) {
 		elem.removeClass('not_ok').addClass('ok');
+	}
+
+	// everybody's ready (and there is someone to play against)? start the game once.
+	if (!this._gameStarted && numPlayers >= 2 && numReady === numPlayers) {
+		this._gameStarted = true;
+		$('#lounge').hide();
+		init('game');
 	}
 }
 

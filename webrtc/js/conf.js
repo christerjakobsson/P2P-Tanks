@@ -17,7 +17,7 @@ var Conf = {
 	peerJsHost: location.hostname || 'localhost',	// peer.js server host
 	peerJsPort: 9000,				// peer.js server host port
 	peerJsPath: '/peerjs',		// peer.js server path
-	peerJsDebug: true,				// peer.js debug mode
+	peerJsDebug: false,				// peer.js debug mode
 	wsRelayUrl: 'wss://p2p-tanks-relay.jakobsson-christer.workers.dev/ws',					// e.g. wss://<worker-subdomain>.workers.dev/ws
 	playerMaxHp: 3,					// maximum hit points per player
 	tankHalfSize: 16,				// half the tank sprite width/height in pixels (32/2)

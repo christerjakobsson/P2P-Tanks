@@ -6,7 +6,7 @@
  * Based on original P2P-Bomberman framework by Markus Konrad.
  */
 
-var BulletSpeed = 6;  // pixels per frame
+var BulletSpeed = 360;  // pixels per second (6 px/frame at 60 fps)
 
 /**
  * Inherit from EntityClass.
@@ -25,7 +25,16 @@ function BulletClass() {
     this._isLocal = true;  // only local bullets do hit detection
     this._vx = 0;
     this._vy = 0;
+    this._lastMs = 0;
 }
+
+/**
+ * Mark this bullet as fired by a remote player: it is only drawn,
+ * hit detection is done by the shooter's peer.
+ */
+BulletClass.prototype.setRemote = function() {
+    this._isLocal = false;
+};
 
 /**
  * Set up bullet references.
@@ -53,6 +62,7 @@ BulletClass.prototype.fireFrom = function(player) {
     this._vx = -Math.cos(rad) * BulletSpeed;
     this._vy = -Math.sin(rad) * BulletSpeed;
 
+    this._lastMs = performance.now();
     this._view.addEntity(this);
 };
 
@@ -62,9 +72,13 @@ BulletClass.prototype.fireFrom = function(player) {
 BulletClass.prototype.draw = function() {
     if (!this._active) return;
 
-    // Move bullet
-    this.x += this._vx;
-    this.y += this._vy;
+    // Move bullet based on elapsed time, so speed does not depend on the
+    // display refresh rate (many phones run at 90/120 Hz).
+    var now = performance.now();
+    var dt = Math.min((now - this._lastMs) / 1000, 0.05);
+    this._lastMs = now;
+    this.x += this._vx * dt;
+    this.y += this._vy * dt;
 
     // Check map bounds
     if (this.x < 0 || this.x >= MapDimensions.w ||
@@ -79,11 +93,9 @@ BulletClass.prototype.draw = function() {
         return;
     }
 
-    // Hit detection (only for local bullets to avoid double-counting)
-    if (this._isLocal) {
-        this._checkPlayerHits();
-        if (!this._active) return;
-    }
+    // Hit detection (damage only for local bullets to avoid double-counting)
+    this._checkPlayerHits();
+    if (!this._active) return;
 
     // Draw bullet as a small colored circle
     var ctx = this._view._ctx;
@@ -111,6 +123,11 @@ BulletClass.prototype._checkPlayerHits = function() {
         var dist = Math.sqrt(dx * dx + dy * dy);
 
         if (dist < Conf.bulletHitRadius) {
+            if (!this._isLocal) {   // remote bullet: just disappear
+                this._destroy();
+                return;
+            }
+
             // Tell this player it was hit
             player.hit();
 

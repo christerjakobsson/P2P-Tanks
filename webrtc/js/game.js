@@ -90,12 +90,22 @@ GameClass.prototype.startGame = function() {
 		var player2Controls = new ControlsClass();
 		player2Controls.setup(player2, Conf.wsadKeyMapping);
 		this._controls.push(player2Controls);
+
+		// on touch screens: one pad per player (player 2's pad is on the opposite side)
+		if (isTouchDevice()) {
+			new TouchPadClass(player1Controls, '#game', 'p1');
+			new TouchPadClass(player2Controls, '#game', 'p2');
+		}
 	} else {	// initialize game in multi player mode
 		// set up the local player
 		var localPlayer = this._playerManager.getLocalPlayer();
 		var localPlayerControls = new ControlsClass();
 		localPlayerControls.setup(localPlayer, Conf.arrowKeyMapping);
 		this._controls.push(localPlayerControls);
+
+		if (isTouchDevice()) {
+			new TouchPadClass(localPlayerControls, '#game', 'solo');
+		}
 
 		// set up all players
 		this._playerManager.setupPlayers(this._view, lounge._p2pComm);
@@ -105,6 +115,11 @@ GameClass.prototype.startGame = function() {
 		for (var i = 0; i < players.length; i++) {
 			this._view.addEntity(players[i]);
 		}
+	}
+
+    if (isTouchDevice()) {
+		$('body').addClass('touch-game');
+		requestWakeLock();
 	}
 
     // spawn all players
@@ -130,7 +145,15 @@ GameClass.prototype.roundEnded = function(winner) {
 
 	var el = document.getElementById('gameover');
 	if (el) {
-		el.textContent = this._winnerName + ' wins!';
+		$(el).empty()
+			.append($('<div></div>').text(this._winnerName + ' wins!'))
+			.append($('<button type="button" class="again_btn">Play again</button>').on('click', function() {
+				if (this._mode === GameModeSinglePlayer) {
+					location.reload();
+				} else {
+					location.href = 'webretc_tanks_index.html';
+				}
+			}.bind(this)));
 		el.style.display = 'block';
 	}
 }
@@ -143,7 +166,12 @@ GameClass.prototype._drawHUD = function() {
 	var ctx = this._view._ctx;
 	var players = this._playerManager.getPlayers();
 
-	ctx.font = 'bold 14px monospace';
+	// keep the HUD readable when the canvas is scaled down (phones)
+	var cssW = this._view._canvas.clientWidth || this._view.w;
+	var fontPx = Math.min(28, Math.max(14, Math.round(14 * this._view.w / cssW)));
+	var lineH = Math.round(fontPx * 1.5);
+
+	ctx.font = 'bold ' + fontPx + 'px monospace';
 	for (var i = 0; i < players.length; i++) {
 		var player = players[i];
 		var hp = player.getHP();
@@ -154,11 +182,12 @@ GameClass.prototype._drawHUD = function() {
 		for (var j = 0; j < hp; j++) hpStr += '\u2665';      // ♥
 		for (var j = hp; j < maxHp; j++) hpStr += '\u2661';  // ♡
 
-		var yPos = 18 + i * 22;
+		var text = name + ': ' + hpStr;
+		var yPos = 6 + fontPx + i * lineH;
 		ctx.fillStyle = 'rgba(0,0,0,0.55)';
-		ctx.fillRect(6, yPos - 14, 160, 18);
+		ctx.fillRect(6, yPos - fontPx, ctx.measureText(text).width + 8, fontPx + 4);
 		ctx.fillStyle = player.getColor();
-		ctx.fillText(name + ': ' + hpStr, 10, yPos);
+		ctx.fillText(text, 10, yPos);
 	}
 }
 

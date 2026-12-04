@@ -43,8 +43,8 @@ PlayerClass.prototype.parent = EntityClass.prototype;
  * Contructor with <type> being one of the PlayerType* values.
  */
 function PlayerClass(type) {
-    console.log("Constr: " + this.angle);
     this.angle = 0;
+    this._posDirty = false;     // true when the position changed since the last sent update (MP only)
     this._margin = 10;               // px margin to the cell frame
     this._color = PlayerColors[0];  // set default color
 
@@ -87,6 +87,7 @@ PlayerClass.prototype.setup = function(viewRef, playerManagerRef, p2pRef) {
         this._p2pComm.setMsgHandler(MsgTypePlayerPos,  this, this.receivePos, true);
         this._p2pComm.setMsgHandler(MsgTypePlayerBomb, this, this.receiveBomb, true);
         this._p2pComm.setMsgHandler(MsgTypePlayerHit,  this, this.receiveHit, true);
+        this._p2pComm.setMsgHandler(MsgTypePlayerShoot, this, this.receiveShoot, true);
     }
 };
 
@@ -272,9 +273,8 @@ PlayerClass.prototype.moveBy = function(dX, dY, orientation) {
 
     // Check tank centre for wall collision
     if (mapCellIsFree(destX + Conf.tankHalfSize, destY + Conf.tankHalfSize)) {
-        if (gameMode === GameModeMultiPlayer) { // in MP mode ...
-            this.sendPos(destX, destY, orientation);         // ... send the new position to all peers
-
+        if (gameMode === GameModeMultiPlayer) { // in MP mode the new position is sent by flushPos()
+            this._posDirty = true;
         }
         this.set(destX, destY, orientation);                     // set the position
         this.angle = orientation;
@@ -308,6 +308,18 @@ PlayerClass.prototype._dropBombByPlayer = function(player) {
 };
 
 /**
+ * Send the current position to the peers if it changed (MP only).
+ * Called once per input tick so that rotating + moving results in one message.
+ */
+PlayerClass.prototype.flushPos = function() {
+    if (!this._posDirty) return;
+    this._posDirty = false;
+    if (gameMode === GameModeMultiPlayer && this._p2pComm) {
+        this.sendPos(this.x, this.y, this.angle);
+    }
+};
+
+/**
  * Send our position <x>, <y> to the peers (MP only).
  */
 PlayerClass.prototype.sendPos = function(x, y, orientation) {
@@ -336,7 +348,7 @@ PlayerClass.prototype.receivePos = function(conn, msg) {
     // set the position
     this.set(msg.pos[0], msg.pos[1], msg.angle);
     this.setOrientation(msg.angle);
-    this._checkDestinationCell(msg.pos[0], msg.pos[1]);
+    this._checkDestinationCell(msg.pos[0] + Conf.tankHalfSize, msg.pos[1] + Conf.tankHalfSize);
 };
 
 /**
@@ -376,6 +388,32 @@ PlayerClass.prototype.shoot = function() {
 
     var bullet = new BulletClass();
     bullet.setup(this._view, this._playerManager, this._p2pComm);
+    bullet.fireFrom(this);
+
+    // let the peers see the bullet too (hit detection stays with the shooter)
+    if (gameMode === GameModeMultiPlayer && this._p2pComm && this._type !== PlayerTypeRemote) {
+        this._p2pComm.sendAll({
+            id:    this._id,
+            type:  MsgTypePlayerShoot,
+            pos:   [this.x, this.y],
+            angle: this.angle
+        });
+    }
+};
+
+/**
+ * P2P message handler for MsgTypePlayerShoot: show a (visual only) bullet
+ * fired by a remote player.
+ */
+PlayerClass.prototype.receiveShoot = function(conn, msg) {
+    if (this._type !== PlayerTypeRemote || msg.id !== this._id || !this._alive) return;
+
+    this.set(msg.pos[0], msg.pos[1], msg.angle);
+    this.setOrientation(msg.angle);
+
+    var bullet = new BulletClass();
+    bullet.setup(this._view, this._playerManager, this._p2pComm);
+    bullet.setRemote();
     bullet.fireFrom(this);
 };
 
