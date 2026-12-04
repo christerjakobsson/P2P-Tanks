@@ -1,22 +1,28 @@
-# P2P-Tanks (Cloudflare Pages + Workers/Durable Objects)
+# P2P-Tanks (Cloudflare Workers + Durable Objects)
 
-This project is migrated to run as:
+A tank game for 2–4 players: hotseat on one device, or online multiplayer.
+Works with keyboard on desktop and with touch controls on phones and tablets.
 
-- **Frontend (static files)** on **Cloudflare Pages**
-- **Multiplayer relay/signaling** on **Cloudflare Workers + Durable Objects**
+Live: https://p2p-tanks.jakobsson-christer.workers.dev/
+
+The project runs as two Cloudflare Workers:
+
+- **Frontend (static files)**: Worker `p2p-tanks` with static assets, deployed by **Workers Builds** on every push to `master`
+- **Multiplayer relay/signaling**: Worker `p2p-tanks-relay` with a Durable Object, deployed manually
 
 The game frontend lives in this repository root (`index.html`, `webrtc/`, `websockets/`).
-The Cloudflare Worker lives in `cloudflare-worker/`.
+The relay Worker lives in `cloudflare-worker/`.
 
 ## Architecture
 
-- Pages serves the static game files.
-- `webrtc/js/p2p_comm.js` now uses a WebSocket relay endpoint (`Conf.wsRelayUrl`) instead of PeerJS.
-- Worker Durable Object (`GameLobby`) tracks peers/rooms and relays game messages.
+- `wrangler.jsonc` (repo root) serves the repository as static assets. `.assetsignore` keeps server files,
+  `node_modules`, configs etc. from being published.
+- `webrtc/js/p2p_comm.js` uses a WebSocket relay endpoint (`Conf.wsRelayUrl`) instead of PeerJS.
+- The relay's Durable Object (`GameLobby`) tracks peers/rooms and relays game messages.
 
-## 1) Deploy the Worker (Durable Object relay)
+## 1) Deploy the relay Worker (Durable Object)
 
-From project root:
+The relay is **not** deployed automatically. Deploy it when `cloudflare-worker/` changes:
 
 ```bash
 cd cloudflare-worker
@@ -25,13 +31,7 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-After deploy, copy your Worker URL, e.g.:
-
-`https://p2p-tanks-relay.<your-subdomain>.workers.dev`
-
-Your relay WebSocket URL will be:
-
-`wss://p2p-tanks-relay.<your-subdomain>.workers.dev/ws`
+Relay URL: `https://p2p-tanks-relay.<your-subdomain>.workers.dev` (health check: `/health`).
 
 ## 2) Configure frontend relay URL
 
@@ -43,27 +43,40 @@ wsRelayUrl: 'wss://p2p-tanks-relay.<your-subdomain>.workers.dev/ws'
 
 Commit and push this change.
 
-## 3) Deploy frontend to Cloudflare Pages
+## 3) Deploy the frontend (Workers Builds)
 
-1. Push repo to GitHub (already done if you use this repo).
-2. In Cloudflare Dashboard → **Pages** → **Create a project**.
-3. Connect to your GitHub repo.
-4. Build settings:
-	- **Framework preset**: None
-	- **Build command**: `npm run pages:build`  
-	  (use this if Cloudflare does not allow an empty command)
-	- **Build output directory**: `.`
-5. Deploy.
+In Cloudflare Dashboard → **Workers & Pages** → **p2p-tanks** → **Settings** → **Build**:
 
-Your site will be available on your Pages domain.
+- **Git repository**: this repo
+- **Production branch**: `master`
+- **Build command**: empty
+- **Deploy command**: `npx wrangler deploy`
+- **Root directory**: `/`
+
+Every push to `master` then deploys the frontend. If the production branch is not `master`,
+pushes are only uploaded as preview versions and the live site does not change.
+
+To deploy manually from your machine instead:
+
+```bash
+npx wrangler deploy
+```
 
 ## 4) Verify multiplayer
 
-1. Open your Pages URL in two browser windows.
-2. Enter `WebRTC version`.
-3. In window A, start multiplayer and copy `Player ID`.
-4. In window B, paste that ID into `Join player ID`.
-5. Both players should connect and sync state.
+1. Open the site in two browser windows (or on two phones).
+2. Enter `WebRTC version`, choose `Multiplayer (Online)`.
+3. In window A, press **Invite a friend** and open the link in window B
+   (or copy `Player ID` and paste it into `Join player ID`).
+4. Tick "Are you ready?" in both windows. The game starts when at least two players are ready.
+
+## Controls
+
+- **Keyboard**: Player 1 arrow keys + `B` to shoot, Player 2 (hotseat) `WSAD` + `X`.
+- **Touch** (phones/tablets): joystick up/down to drive, left/right to turn, hold **FIRE** to shoot.
+  In hotseat mode on one phone, Player 2 gets a pad on the opposite side of the screen.
+- Touch controls are enabled on devices whose primary pointer is coarse. Force them on/off with
+  `?touch=1` / `?touch=0`, e.g. `webrtc/game.html?mode=0&touch=1` in Chrome DevTools device mode.
 
 ## Local development
 
@@ -78,7 +91,7 @@ Open:
 - `http://localhost:8080/`
 - `http://localhost:8080/webrtc/webretc_tanks_index.html`
 
-### Worker relay locally
+### Relay locally
 
 In another terminal:
 
@@ -96,5 +109,5 @@ wsRelayUrl: 'ws://127.0.0.1:8787/ws'
 
 ## Notes
 
-- `websockets/server/websocket_server.js` is legacy and not required for Cloudflare deployment.
-- The Worker relay is authoritative for room membership and message relay.
+- `websockets/` and `websockets/server/websocket_server.js` are legacy and not used by the Cloudflare deployment.
+- The relay is authoritative for room membership and message relay. Hit detection is done by the shooting client.
