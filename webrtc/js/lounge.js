@@ -1,18 +1,13 @@
 /**
- * P2P-Bomberman game lounge class.
- * Handles pre-game management. Especially in multiplayer mode
- * this means we have a lot of things to do:
- * * creating a peer
- * * maybe joining a peer
- * * handling peer status messages
- * * handling peer connection/disconnection events
- * * etc.
+ * P2P-Tanks lounge (lobby).
+ * Hotseat: shows the controls and a start button.
+ * Online: connects to the relay, creates or joins a room, shows the players
+ * and starts the game when everybody is ready.
  *
- * Author: Markus Konrad <post@mkonrad.net>
+ * Based on the original P2P-Bomberman framework by Markus Konrad.
  */
 
-// callback for game start
-var postGameStartCallback = null;
+var postGameStartCallback = null;	// callback for game start
 
 function LoungeClass(mode) {
 	this._gameMode 		= mode;
@@ -20,346 +15,331 @@ function LoungeClass(mode) {
 	this._playerManager = null;
 	this._ownPlayer		= null;
 	this._gameStarted	= false;
+	this._roomId		= '';
 }
 
 /**
- * Set up the game lounge.
- * If in MP mode, this function requires a <joinId> to join to. If
- * <joinId> is 0, we will create a new MP game.
+ * Set up the lounge. In MP mode <joinId> is the room to join, or 0 to create a new room.
  */
 LoungeClass.prototype.setup = function(joinId) {
-	console.log('Setting up lounge in mode ' + this._gameMode + ' and join id ' + joinId);
-
-	// set callback for game start
 	postGameStartCallback = {obj: this, fn: this._startGame};
 
-	// show necessary elements depending on game mode
 	if (this._gameMode === GameModeSinglePlayer) {
 		this._setupSP();
 	} else {
 		this._setupMP(joinId);
 	}
-}
+};
 
-/**
- * Make special setup for singleplayer mode
- */
 LoungeClass.prototype._setupSP = function() {
-	// show the necessary divs
 	$('#singleplayer_conf').show();
+	document.title = 'Local duel – P2P Tanks';
 
-	// bind handlers
-	$('#singleplayer_start_btn').click(function() {	// click on 'Go!' button
+	var start = function() {
 		if (this._gameStarted) return;
 		this._gameStarted = true;
 		$('#lounge').hide();
-		init('game');	// start the game
-	}.bind(this));
-}
+		init('game');
+	}.bind(this);
+
+	$('#singleplayer_start_btn').on('click', start).focus();
+};
 
 /**
- * Make special setup for multiplayer mode
+ * A random, friendly default player name.
  */
+function randomPlayerName() {
+	var a = ['Iron', 'Steel', 'Rapid', 'Silent', 'Rusty', 'Turbo', 'Atomic', 'Shadow', 'Lucky', 'Mighty'];
+	var b = ['Badger', 'Falcon', 'Rhino', 'Viper', 'Panther', 'Wolf', 'Hornet', 'Bison', 'Cobra', 'Lynx'];
+	return a[Math.floor(Math.random() * a.length)] + ' ' + b[Math.floor(Math.random() * b.length)];
+}
+
+LoungeClass.prototype._setStatus = function(text, cls) {
+	$('#player_conn_status').text(text)
+		.removeClass('status_unknown ok not_ok')
+		.addClass(cls || 'status_unknown');
+};
+
 LoungeClass.prototype._setupMP = function(joinId) {
-	// show the necessary divs
 	$('#multiplayer_conf').show();
-	$('#playerlist').show();
-	$('#name').attr('disabled');
+	document.title = 'Online battle – P2P Tanks';
 
-	// bind handlers
-	$('#name').change(function() {						// change of the "name" text field
-		this._nameChanged($('#name').val());
+	if (joinId !== 0) {
+		$('#mp_title').text('Join battle');
+	}
+
+	$('#name').on('change', function() {
+		var v = $.trim($('#name').val()).slice(0, 20) || this._ownPlayer.getName();
+		$('#name').val(v);
+		try { window.localStorage.setItem('tanks_name', v); } catch (e) {}
+		this._nameChanged(v);
 	}.bind(this));
-	$('#ready').change(function() {						// change of the "ready" checkbox field
-		this._statusChanged($('#ready:checked').val());
+	$('#save_player_form').on('submit', function(e) {
+		e.preventDefault();
+		$('#name').blur();
+	});
+	$('#ready').on('change', function() {
+		this._statusChanged($('#ready').is(':checked') ? 'ready' : '');
 	}.bind(this));
 
-	// set up player manager
 	this._playerManager = new PlayerManagerClass();
 
-	// set up P2P comm.
 	this._p2pComm = new P2PCommClass();
 	this._p2pComm.setup();
 
-	// set initial status
-	$('#player_conn_status').text('receiving peer id...');
+	this._setStatus('Connecting…');
 
-	// create a peer
-	this._p2pComm.createPeer(function(id){	// success action for creating a new peer
-		this.player_id = id;
-		$('#player_id').text(this.player_id);	// set the player id when we got it from the server.
+	this._p2pComm.createPeer(function(id) {
+		this._roomId = (joinId !== 0) ? joinId : id;
+		$('#player_id').text(this._roomId);
 
-		// set the new status
-		$('#player_conn_status').text('awaiting connections');
-		$('#player_conn_status').removeClass('status_unknown').addClass('ok');
+		this._setStatus(joinId !== 0 ? 'Joining room…' : 'Online – waiting for players', joinId !== 0 ? 'status_unknown' : 'ok');
 
-		// do the post connection setup
 		this._postConnectionSetup();
 
-		if (joinId !== 0) {	// join a player
+		if (joinId !== 0) {
 			this._p2pComm.joinPeer(joinId);
 		}
 
-		this._setupInviteLink(joinId !== 0 ? joinId : id);
-	}.bind(this), function(err) {			// error action for creating a new peer
-		$('#player_conn_status').text('oops!');
-		$('#player_conn_status').removeClass('status_unknown').addClass('not_ok');
+		this._setupInviteLink(this._roomId);
+	}.bind(this), function(err) {
+		this._setStatus('Could not connect to the game server', 'not_ok');
 	}.bind(this));
-}
+};
 
 /**
- * Show an invite link for the room hosted by <hostId>. On phones the native
- * share sheet is used, otherwise the link is copied to the clipboard.
+ * Invite link + copy room code. On phones the native share sheet is used.
  */
 LoungeClass.prototype._setupInviteLink = function(hostId) {
-	var url = location.origin + location.pathname + '?mode=' + GameModeMultiPlayer + '&join_id=' + encodeURIComponent(hostId);
-	var btn = $('#invite_btn');
-	var status = $('#invite_status');
+	var url = location.origin + location.pathname.replace(/game(\.html)?$/, 'game.html')
+		+ '?mode=' + GameModeMultiPlayer + '&join_id=' + encodeURIComponent(hostId);
 
-	$('#invite').show();
-	btn.off('click').on('click', function() {
-		if (navigator.share) {
-			navigator.share({title: 'P2P Tanks', text: 'Join my P2P Tanks game!', url: url}).catch(function() {});
-		} else if (navigator.clipboard && window.isSecureContext) {
-			navigator.clipboard.writeText(url).then(function() {
-				status.text('Link copied!');
-			}, function() {
-				window.prompt('Copy this link:', url);
-			});
+	var flash = function(btn, text) {
+		var old = btn.data('label') || btn.text();
+		btn.data('label', old).text(text);
+		window.setTimeout(function() { btn.text(old); }, 1800);
+	};
+
+	var copy = function(text, btn) {
+		if (navigator.clipboard && window.isSecureContext) {
+			navigator.clipboard.writeText(text).then(function() { flash(btn, 'Copied!'); },
+				function() { window.prompt('Copy:', text); });
 		} else {
-			window.prompt('Copy this link:', url);
+			window.prompt('Copy:', text);
+		}
+	};
+
+	$('#invite_btn').prop('disabled', false).off('click').on('click', function() {
+		if (navigator.share && isTouchDevice()) {
+			navigator.share({title: 'P2P Tanks', text: 'Join my tank battle!', url: url}).catch(function() {});
+		} else {
+			copy(url, $(this));
 		}
 	});
-}
+	$('#copy_code_btn').prop('disabled', false).off('click').on('click', function() {
+		copy(hostId, $(this));
+	});
+};
 
 /**
- * Start the game (depending on game mode).
+ * Start the game.
  */
 LoungeClass.prototype._startGame = function() {
-	// create the game object
-    game = new GameClass(this._gameMode);
+	game = new GameClass(this._gameMode);
 
-    // set up the game depending on game mode
 	if (this._gameMode === GameModeSinglePlayer) {
 		game.setup(null, null);
 	} else {
+		this._assignColors();
 		game.setup(this._playerManager, this._p2pComm);
 	}
 
-	// show/hide elements and start the game
-	$('#main > h1').hide();
-    game.startGame();
-    $('#game').show();
-}
+	$('#game').show();
+	game.startGame();
+};
 
-/**
- * Callback function for "joining a peer" event. <peerId> is the peer we're joining.
- */
 LoungeClass.prototype._joiningPeer = function(peerId) {
-	$('#player_conn_status').text('joining ' + peerId + '...');
-}
+	this._setStatus('Joining room…');
+};
 
-/**
- * Callback function for "joined a peer" event. <peerId> is the peer we've joined.
- */
 LoungeClass.prototype._joinedPeer = function(peerId) {
-	$('#player_conn_status').text('awaiting connections');
-
-	// we are connected to a new player. send him our status
+	this._setStatus('Connected', 'ok');
 	this._sendOwnStatus(peerId);
-}
+};
 
-/**
- * Callback function for "error while joining a peer" event. <peerId> is the peer we couldn't join.
- */
 LoungeClass.prototype._errorJoiningPeer = function(err) {
-	$('#player_conn_status').text('oops! error joining!');
-	$('#player_conn_status').removeClass('status_unknown').addClass('not_ok');
-}
+	this._setStatus('Room not found – check the code', 'not_ok');
+	$('#lobby_hint').html('').append(
+		$('<span></span>').text('The room may have closed. '),
+		$('<a href="game.html?mode=1">Create a new room</a>')
+	);
+};
 
 /**
- * Post connection setup. This function is called when we received a peer id.
- * It will set all basic event handlers for peer network events.
+ * Called when we received a peer id: set up our player and the network handlers.
  */
 LoungeClass.prototype._postConnectionSetup = function() {
-	// create our local player object
+	var playerId = this._p2pComm.getPeerId();
+	var playerName = '';
+	try { playerName = window.localStorage.getItem('tanks_name') || ''; } catch (e) {}
+	if (!playerName) playerName = randomPlayerName();
+
 	this._ownPlayer = new PlayerClass(PlayerTypeLocalKeyboardArrows);
-	var playerId = this._p2pComm.getPeerId();		// the player id is the peer id
-	var playerName = 'player_' + playerId;			// create a default name
-	this._ownPlayer.setId(playerId).setName(playerName);	// set its properties
-
-	// add our player to the player manager
+	this._ownPlayer.setId(playerId).setName(playerName);
 	this._playerManager.addPlayer(this._ownPlayer);
+	this._playerManager.listenForRounds(this._p2pComm);
 
-	// set the form values
-	$('#name').val(playerName);
-	$('#name').removeAttr('disabled');
+	$('#name').val(playerName).prop('disabled', false);
+	$('#ready').prop('disabled', false);
 
-	// set the p2p event handlers
-	// ... for connection establishing (joining, joined, error while joining)
 	this._p2pComm.setConnEstablishingHandler(this, this._joiningPeer, this._joinedPeer, this._errorJoiningPeer);
-	// ... for connection opened (another peer connected)
 	this._p2pComm.setConnOpenedHandler(this, this._playerConnected);
-	// ... for connection closed (another peer disconnected)
 	this._p2pComm.setConnClosedHandler(this, this._playerDisconnected);
-	// ... for receiving a message of type "player meta data"
 	this._p2pComm.setMsgHandler(MsgTypePlayerMetaData, this, this._receivedPlayerMetaData);
 
-	// add our player to the list
 	this._addPlayerToList(playerId, playerName, this._ownPlayer.getColor());
-}
+};
 
 /**
- * Add a new player with <id>, <playerName> and <playerColor> to the player list
- * and also add him as PlayerClass instance to the PlayerManager.
- * If <playerColor> is null, we're adding a "remote player" otherwise it is our local player.
+ * Give every player the same colour on all peers (by sorted id).
+ */
+LoungeClass.prototype._assignColors = function() {
+	var ids = Object.keys(this._playerManager._players).sort();
+	for (var i = 0; i < ids.length; i++) {
+		var color = PlayerColors[i % PlayerColors.length];
+		this._playerManager.getPlayer(ids[i]).setColor(color);
+		$('#playerlist_id_' + ids[i] + ' .color_swatch').css('background-color', color);
+	}
+};
+
+LoungeClass.prototype._updateLobbyInfo = function() {
+	var players = this._playerManager.getPlayers();
+	var n = players.length;
+	var ready = 0;
+	for (var i = 0; i < n; i++) if (players[i].getStatus() === PlayerStatusReady) ready++;
+
+	$('#player_count').text(n + ' / ' + Conf.maxNumPlayers);
+
+	var hint;
+	if (n < 2) {
+		hint = 'Waiting for an opponent. Share the invite link or the room code.';
+	} else if (ready < n) {
+		hint = ready + ' of ' + n + ' ready. The battle starts when everybody is ready.';
+	} else {
+		hint = 'Starting…';
+	}
+	$('#lobby_hint').text(hint);
+};
+
+/**
+ * Add a player to the lobby list. If <playerColor> is null it is a remote
+ * player, which is also created as PlayerClass and added to the manager.
  */
 LoungeClass.prototype._addPlayerToList = function(id, playerName, playerColor) {
-	var playerNameField = $('#playerlist_id_' + id);
-
-	// create a new remote player object
-	if (playerColor === null) {	// it must be a remote player
-		if (this._playerManager.playerExists(id)) {	// check if this player already exists
-			// delete him, then!
+	if (playerColor === null) {
+		if (this._playerManager.playerExists(id)) {
 			this._playerManager.removePlayer(id);
-			if (playerNameField) playerNameField.detach();
+			$('#playerlist_id_' + id).remove();
 		}
 
-		// create a new remote player and set its properties
 		var remotePlayer = new PlayerClass(PlayerTypeRemote);
 		remotePlayer.setId(id).setName(playerName);
-		playerColor = PlayerColors[this._playerManager.getPlayers().length];	// set a color depending on the index
-		remotePlayer.setColor(playerColor);	
-		this._p2pComm.setMsgHandler(MsgTypePlayerPos, this._ownPlayer, this._ownPlayer.receivePos);	// set a handler p2p event "player position"
-		this._playerManager.addPlayer(remotePlayer);	// add it to the player manager
+		this._playerManager.addPlayer(remotePlayer);
+		playerColor = remotePlayer.getColor();
 	}
 
-	// create the new element
-	var list = $('#playerlist > ul');
-	var htmlId = 'playerlist_id_' + id;
-	var elem = $('<li class="not_ok"></li>').attr('id', htmlId);
+	var me = (this._ownPlayer && id === this._ownPlayer.getId());
+	var elem = $('<li class="not_ok"></li>').attr('id', 'playerlist_id_' + id);
 	elem.append($('<span class="color_swatch"></span>').css('background-color', playerColor));
 	elem.append($('<span class="player_name"></span>').text(playerName));
-	list.append(elem);
-}
+	if (me) elem.append($('<span class="you_tag">you</span>'));
+	elem.append($('<span class="ready_pill"></span>'));
+	$('#playerlist > ul').append(elem);
+
+	this._assignColors();
+	this._updateLobbyInfo();
+};
 
 /**
- * Update an existing player with <id> and set his new <playerName> and <status>.
+ * Update the name and status of player <id>.
  */
 LoungeClass.prototype._updatePlayerList = function(id, playerName, status) {
-	// update player data in player manager
-	this._playerManager.getPlayer(id).setName(playerName).setStatus(status);
+	var player = this._playerManager.getPlayer(id);
+	if (!player) return;
+	player.setName(playerName).setStatus(status);
 
-	// check everybody's status
+	var elem = $('#playerlist_id_' + id);
+	elem.find('.player_name').text(playerName);	// text, never HTML: the name comes from another peer
+	elem.toggleClass('ok', status === PlayerStatusReady).toggleClass('not_ok', status !== PlayerStatusReady);
+
+	this._updateLobbyInfo();
+
 	var players = this._playerManager.getPlayers();
 	var numReady = 0;
-	var numPlayers = players.length;
-	for (var i = 0; i < numPlayers; i++) {
-		if (players[i].getStatus() === PlayerStatusReady) {
-			numReady++;
-		}
+	for (var i = 0; i < players.length; i++) {
+		if (players[i].getStatus() === PlayerStatusReady) numReady++;
 	}
 
-	// update html (as text, never as HTML: the name comes from another peer)
-	var elem = $('#playerlist_id_' + id);
-	elem.find('.player_name').text(playerName);
-
-	if (status === PlayerStatusNotReady) {
-		elem.removeClass('ok').addClass('not_ok');
-	} else if (status === PlayerStatusReady) {
-		elem.removeClass('not_ok').addClass('ok');
-	}
-
-	// everybody's ready (and there is someone to play against)? start the game once.
-	if (!this._gameStarted && numPlayers >= 2 && numReady === numPlayers) {
+	if (!this._gameStarted && players.length >= 2 && numReady === players.length) {
 		this._gameStarted = true;
 		$('#lounge').hide();
 		init('game');
 	}
-}
+};
 
-/**
- * Callback action when the local player changed the name to <v>.
- */
 LoungeClass.prototype._nameChanged = function(v) {
-	this._ownPlayer.setName(v);	// set the new name
-	this._sendOwnStatus(0);	// send our new player status/name to all
-
-	// update the list
+	this._ownPlayer.setName(v);
+	this._sendOwnStatus(0);
 	this._updatePlayerList(this._ownPlayer.getId(), this._ownPlayer.getName(), this._ownPlayer.getStatus());
-}
+};
 
-/**
- * Callback action when the local player changed the status to <v>.
- */
 LoungeClass.prototype._statusChanged = function(v) {
-	// define the new status
-	var status = PlayerStatusNotReady;
-	if (v === 'ready') {
-		status = PlayerStatusReady;
-	}
-
-	this._ownPlayer.setStatus(status);	// set the new status
-	this._sendOwnStatus(0);	// send our new player status/name to all
-
-	// update the list
+	var status = (v === 'ready') ? PlayerStatusReady : PlayerStatusNotReady;
+	this._ownPlayer.setStatus(status);
+	$('#ready_label').text(status === PlayerStatusReady ? 'Ready!' : 'I’m ready');
+	this._sendOwnStatus(0);
 	this._updatePlayerList(this._ownPlayer.getId(), this._ownPlayer.getName(), this._ownPlayer.getStatus());
-}
+};
 
 /**
- * P2P message handler function for receiving a message <msg> from connection <conn>
- * of type MsgTypePlayerMetaData.
+ * P2P handler for MsgTypePlayerMetaData.
  */
 LoungeClass.prototype._receivedPlayerMetaData = function(conn, msg) {
-	if (this._playerManager.playerExists(msg.id)) {	// we already know this player
-		this._updatePlayerList(msg.id, msg.name, msg.status);	// update his data
-	} else {	// a new player connected!
-		if (this._playerManager.getPlayers().length >= Conf.maxNumPlayers) {	// we already have enough players
-			console.log('too many players - closing connection!');
-			this._p2pComm.disconnectFromPeer(msg.id);
-		} else {	// add this player to the list and send hin some information
-			this._p2pComm.sendKnownPeers(msg.id);	// send our known peers
-			this._sendOwnStatus(msg.id);			// send our status
-			this._addPlayerToList(msg.id, msg.name, null);	// add him as new player
-		}
-	}
-}
+	var name = String(msg.name || '').slice(0, 20);
 
-/**
- * Send our own status (id, name, player status) to a peer <receiverId> or
- * to all known peers if <receivedId> is 0.
- */
+	if (this._playerManager.playerExists(msg.id)) {
+		this._updatePlayerList(msg.id, name, msg.status);
+	} else if (this._gameStarted) {
+		this._p2pComm.disconnectFromPeer(msg.id);		// game already running
+	} else if (this._playerManager.getPlayers().length >= Conf.maxNumPlayers) {
+		this._p2pComm.disconnectFromPeer(msg.id);		// room is full
+	} else {
+		this._p2pComm.sendKnownPeers(msg.id);
+		this._sendOwnStatus(msg.id);
+		this._addPlayerToList(msg.id, name, null);
+		this._updatePlayerList(msg.id, name, msg.status);
+	}
+};
+
 LoungeClass.prototype._sendOwnStatus = function(receiverId) {
 	this._p2pComm.sendPlayerMetaData(receiverId, this._ownPlayer.getId(), this._ownPlayer.getName(), this._ownPlayer.getStatus());
-}
+};
 
-/**
- * P2P event handler function when a new peer with <peerId> connected.
- */
 LoungeClass.prototype._playerConnected = function(peerId) {
-	console.log('player connected: ' + peerId);
-
-	// send this new peer some information about ourselfs!
 	this._sendOwnStatus(peerId);
-}
+};
 
-/**
- * P2P event handler function when a peer with <peerId> disconnected.
- */
 LoungeClass.prototype._playerDisconnected = function(peerId) {
-	console.log('player disconnected: ' + peerId);
+	if (!this._playerManager.playerExists(peerId)) return;
 
-	// remove the player from the game
-	if (this._playerManager.playerExists(peerId)) {
-		if (this._playerManager._map && this._playerManager._map._view) {	// also remove the player from the view!
-			this._playerManager._map._view.removeEntity(this._playerManager.getPlayer(peerId));
-		}
+	var player = this._playerManager.getPlayer(peerId);
+	this._playerManager.removePlayer(peerId);
+	$('#playerlist_id_' + peerId).remove();
 
-		// remove the player from the player manager
-		this._playerManager.removePlayer(peerId);
-
-		// remove the player from the player list
-		var playerNameField = $('#playerlist_id_' + peerId);
-		if (playerNameField) playerNameField.detach();
+	if (this._gameStarted && window.game && game.isStarted()) {
+		game.playerLeft(player);
+	} else {
+		this._assignColors();
+		this._updateLobbyInfo();
 	}
-}
+};

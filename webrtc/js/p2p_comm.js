@@ -16,6 +16,7 @@ var MsgTypePlayerBomb       = 4;
 var MsgTypePlayerUpgrade    = 5;
 var MsgTypePlayerHit        = 6;   // a bullet hit a player
 var MsgTypePlayerShoot      = 7;   // a player fired a bullet (visual only for receivers)
+var MsgTypeRematch          = 8;   // a player wants to play another round
 
 /**
  * P2P communication constructor. 

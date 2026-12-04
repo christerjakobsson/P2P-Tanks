@@ -1,205 +1,379 @@
 /**
- * P2P-Tanks game manager class.
- * Handles overall game management.
+ * P2P-Tanks game manager.
+ * Runs the game loop and the round flow: countdown -> playing -> round over.
  *
- * Based on original P2P-Bomberman framework by Markus Konrad.
+ * Based on the original P2P-Bomberman framework by Markus Konrad.
  */
 
-/**
- * Define game types.
- */
-var GameModeSinglePlayer 	= 0;
-var GameModeMultiPlayer 	= 1;
+var GameModeSinglePlayer 	= 0;	// hotseat: 2 players on one device
+var GameModeMultiPlayer 	= 1;	// online
 
-/**
- * Game class contructor. Create a new game with game mode <mode> of type GameMode*.
- */
+var GameStateWaiting	= 'waiting';	// MP: waiting for the first round to start
+var GameStateCountdown	= 'countdown';
+var GameStatePlaying	= 'playing';
+var GameStateRoundOver	= 'roundover';
+
 function GameClass(mode) {
-    this._view 			= null;	// ViewClass object
-    this._map 			= null;	// MapClass object
-    this._controls 		= null;	// ControlsClass object
-    this._playerManager = null;	// PlayerManagerClass object
-    this._p2pComm		= null;	// P2PCommClass object (MP only)
-    this._gameOver		= false;
-    this._winnerName	= '';
+	this._view 			= null;
+	this._map 			= null;
+	this._effects		= null;
+	this._controls 		= [];
+	this._playerManager = null;
+	this._p2pComm		= null;
+	this._mode 			= mode;
 
-	this._mode = mode;	// game mode
+	this._state			= GameStateWaiting;
+	this._started		= false;
+	this._countdownEnd	= 0;
+	this._lastCount		= null;
+	this._goUntil		= 0;
+	this._lastTs		= 0;
+	this._roundOverTimer = null;
 }
+
+GameClass.prototype.isStarted = function() { return this._started; };
+GameClass.prototype.isPlaying = function() { return this._state === GameStatePlaying; };
+GameClass.prototype.isRoundOver = function() { return this._state === GameStateRoundOver; };
 
 /**
  * Set up a new game.
  */
 GameClass.prototype.setup = function(playerManagerRef, p2pCommRef) {
-	// create all objects or set references to them
-    this._view 			= new ViewClass();
-    this._map 			= new MapClass();
-    this._controls 		= new Array();
-    this._p2pComm 		= p2pCommRef;
+	this._view 		= new ViewClass();
+	this._map 		= new MapClass();
+	this._effects	= new EffectsClass();
+	this._p2pComm 	= p2pCommRef;
+	this._playerManager = playerManagerRef || new PlayerManagerClass();
 
-    if (playerManagerRef === null) {
-    	this._playerManager = new PlayerManagerClass();
-    } else {
-    	this._playerManager = playerManagerRef;
-    }
+	gameEffects = this._effects;
 
-    // set up the view using tile counts (20×20), not raw pixel dimensions
-    this._view.setup(MapTilesX, MapTilesY);
-    this._map.setup(this._view);
+	this._view.setup(MapTilesX, MapTilesY);
+	this._map.setup(this._view);
+	this._effects.setup(this._view);
 
-    if (gameMode === GameModeMultiPlayer) {
+	if (this._mode === GameModeMultiPlayer) {
 		this._map.setP2PComm(this._p2pComm);
-    }
+	}
 
-    // set up the player manager
-    this._playerManager.setup(this._map, this._p2pComm);
-}
+	this._playerManager.setup(this._map, this._p2pComm);
+};
 
 /**
- * Start a new game.
+ * Start the game.
  */
 GameClass.prototype.startGame = function() {
-	// add the map as background entity
+	var touch = isTouchDevice();
 	this._view.addEntity(this._map);
 
-	// initialize game in single player mode
 	if (this._mode === GameModeSinglePlayer) {
-		// init local player 1 (arrow keys + B to shoot)
-		var player1 = new PlayerClass(PlayerTypeLocalKeyboardArrows);
-		player1.setup(this._view, this._playerManager, null);
-		player1.setId(0);
-		player1.setName('Player 1');
-		player1.setColor(PlayerColors[0]);
-		this._view.addEntity(player1);
-		this._playerManager.addPlayer(player1);
+		var p1 = new PlayerClass(PlayerTypeLocalKeyboardArrows);
+		p1.setup(this._view, this._playerManager, null);
+		p1.setId(0).setName('Player 1').setColor(PlayerColors[0]);
+		this._view.addEntity(p1);
+		this._playerManager.addPlayer(p1);
 
-		// set player1 controls to arrow keys
-		var player1Controls = new ControlsClass();
-		player1Controls.setup(player1, Conf.arrowKeyMapping);
-		this._controls.push(player1Controls);
+		var c1 = new ControlsClass();
+		c1.setup(p1, Conf.arrowKeyMapping);
+		this._controls.push(c1);
 
-		// init local player 2 (WSAD keys + X to shoot)
-		var player2 = new PlayerClass(PlayerTypeLocalKeyboardWSAD);
-		player2.setup(this._view, this._playerManager, null);
-		player2.setId(1);
-		player2.setName('Player 2');
-		player2.setColor(PlayerColors[1]);
-		this._view.addEntity(player2);
-		this._playerManager.addPlayer(player2);
+		var p2 = new PlayerClass(PlayerTypeLocalKeyboardWSAD);
+		p2.setup(this._view, this._playerManager, null);
+		p2.setId(1).setName('Player 2').setColor(PlayerColors[1]);
+		this._view.addEntity(p2);
+		this._playerManager.addPlayer(p2);
 
-		// set player2 controls to WSAD
-		var player2Controls = new ControlsClass();
-		player2Controls.setup(player2, Conf.wsadKeyMapping);
-		this._controls.push(player2Controls);
+		var c2 = new ControlsClass();
+		c2.setup(p2, Conf.wsadKeyMapping);
+		this._controls.push(c2);
 
-		// on touch screens: one pad per player (player 2's pad is on the opposite side)
-		if (isTouchDevice()) {
-			new TouchPadClass(player1Controls, '#game', 'p1');
-			new TouchPadClass(player2Controls, '#game', 'p2');
+		if (touch) {
+			new TouchPadClass(c1, '#game', 'p1');
+			new TouchPadClass(c2, '#game', 'p2');
+			$('body').addClass('touch-hotseat');
 		}
-	} else {	// initialize game in multi player mode
-		// set up the local player
+	} else {
 		var localPlayer = this._playerManager.getLocalPlayer();
-		var localPlayerControls = new ControlsClass();
-		localPlayerControls.setup(localPlayer, Conf.arrowKeyMapping);
-		this._controls.push(localPlayerControls);
+		var lc = new ControlsClass();
+		lc.setup(localPlayer, Conf.arrowKeyMapping);
+		this._controls.push(lc);
 
-		if (isTouchDevice()) {
-			new TouchPadClass(localPlayerControls, '#game', 'solo');
+		if (touch) {
+			new TouchPadClass(lc, '#game', 'solo');
 		}
 
-		// set up all players
-		this._playerManager.setupPlayers(this._view, lounge._p2pComm);
+		this._playerManager.setupPlayers(this._view, this._p2pComm);
 
-		// add the players as entities
 		var players = this._playerManager.getPlayers();
 		for (var i = 0; i < players.length; i++) {
 			this._view.addEntity(players[i]);
 		}
 	}
 
-    if (isTouchDevice()) {
+	this._view.addEntity(this._effects);
+
+	$('body').addClass('in-game');
+	if (touch) {
 		$('body').addClass('touch-game');
 		requestWakeLock();
 	}
 
-    // spawn all players
-    this._playerManager.spawnAllPlayers();
+	this._bindOverlay();
+	this._started = true;
+	this._showCenter(this._mode === GameModeMultiPlayer ? 'Get ready…' : '', 'small');
 
-    // start draw update
-	this.frame();
-}
+	// canvas size changed with the layout
+	this._view.resize();
+
+	this.updateScoreboard();
+	this._playerManager.spawnAllPlayers();
+
+	requestAnimFrame(this.frame.bind(this));
+};
 
 /**
- * Stop the game.
+ * Start a new round with spawn points <spawnMap> (id -> [x, y]).
  */
-GameClass.prototype.stopGame = function() {
-	// not implemented yet.
-}
+GameClass.prototype.resetRound = function(spawnMap) {
+	window.clearTimeout(this._roundOverTimer);
+
+	this._view.removeWhere(function(e) { return e instanceof BulletClass; });
+	this._effects.clear();
+
+	var players = this._playerManager.getPlayers();
+	for (var i = 0; i < players.length; i++) {
+		var sp = spawnMap[players[i].getId()];
+		if (sp) {
+			players[i].resetForRound(sp);
+		} else {
+			players[i].setAlive(false);
+		}
+	}
+
+	$('#gameover').removeClass('show');
+	this.updateScoreboard();
+	this._beginCountdown();
+};
+
+GameClass.prototype._beginCountdown = function() {
+	this._state = GameStateCountdown;
+	this._countdownEnd = performance.now() + Conf.countdownMs;
+	this._lastCount = null;
+};
 
 /**
- * Game round ended – <winner> is the surviving PlayerClass (or null for draw).
+ * Game loop.
+ */
+GameClass.prototype.frame = function(ts) {
+	ts = ts || performance.now();
+	var dt = this._lastTs ? Math.min((ts - this._lastTs) / 1000, 0.05) : 0.016;
+	this._lastTs = ts;
+
+	var now = performance.now();
+
+	if (this._state === GameStateCountdown) {
+		var remaining = this._countdownEnd - now;
+		if (remaining <= 0) {
+			this._state = GameStatePlaying;
+			this._goUntil = now + 700;
+			this._showCenter('GO!', 'go');
+			Sound.play('go');
+		} else {
+			var n = Math.ceil(remaining / 1000);
+			if (n !== this._lastCount) {
+				this._lastCount = n;
+				this._showCenter(String(n), 'count');
+				Sound.play('beep');
+			}
+		}
+	} else if (this._state === GameStatePlaying && this._goUntil && now > this._goUntil) {
+		this._goUntil = 0;
+		this._showCenter('');
+	}
+
+	for (var i = 0; i < this._controls.length; i++) {
+		this._controls[i].update(dt, this._state === GameStatePlaying);
+	}
+
+	this._view.update(dt);
+
+	requestAnimFrame(this.frame.bind(this));
+};
+
+/**
+ * Show a big centred text over the arena ('' hides it).
+ */
+GameClass.prototype._showCenter = function(text, cls) {
+	var el = $('#countdown');
+	el.removeClass('count go small');
+	if (!text) {
+		el.removeClass('show');
+		return;
+	}
+	el.text(text).addClass(cls || '');
+	// restart the CSS animation
+	el.removeClass('show');
+	void el[0].offsetWidth;
+	el.addClass('show');
+};
+
+/**
+ * Round ended, <winner> is the surviving player or null for a draw.
  */
 GameClass.prototype.roundEnded = function(winner) {
-	this._gameOver = true;
-	this._winnerName = winner ? (winner.getName() || 'A player') : 'Nobody';
+	if (this._state !== GameStatePlaying) return;
+	this._state = GameStateRoundOver;
 
-	var el = document.getElementById('gameover');
-	if (el) {
-		$(el).empty()
-			.append($('<div></div>').text(this._winnerName + ' wins!'))
-			.append($('<button type="button" class="again_btn">Play again</button>').on('click', function() {
-				if (this._mode === GameModeSinglePlayer) {
-					location.reload();
-				} else {
-					location.href = 'webretc_tanks_index.html';
-				}
-			}.bind(this)));
-		el.style.display = 'block';
+	if (winner) winner.addScore();
+	this.updateScoreboard();
+
+	this._roundOverTimer = window.setTimeout(function() {
+		this._showRoundOver(winner);
+	}.bind(this), 1300);
+};
+
+GameClass.prototype._showRoundOver = function(winner) {
+	if (this._state !== GameStateRoundOver) return;
+
+	var title, sub, color = '#e5e7eb';
+	var local = this._playerManager.getLocalPlayer();
+
+	if (this._mode === GameModeMultiPlayer) {
+		if (this._playerManager.getPlayers().length < 2) {
+			title = 'Opponents left';
+			sub = 'Everybody else has left the game.';
+		} else if (winner && local && winner === local) {
+			title = 'Victory!';
+			sub = 'You won the round.';
+			color = local.getColor();
+		} else {
+			title = winner ? 'Defeated' : 'Draw!';
+			sub = winner ? winner.getName() + ' won the round.' : 'Nobody survived.';
+			if (winner) color = winner.getColor();
+		}
+	} else {
+		title = winner ? winner.getName() + ' wins!' : 'Draw!';
+		sub = winner ? 'Round won.' : 'Nobody survived.';
+		if (winner) color = winner.getColor();
 	}
-}
 
-/**
- * Draw a HUD overlay showing each player's HP.
- */
-GameClass.prototype._drawHUD = function() {
-	if (this._gameOver) return;
-	var ctx = this._view._ctx;
-	var players = this._playerManager.getPlayers();
+	if (winner) Sound.play('win');
 
-	// keep the HUD readable when the canvas is scaled down (phones)
-	var cssW = this._view._canvas.clientWidth || this._view.w;
-	var fontPx = Math.min(28, Math.max(14, Math.round(14 * this._view.w / cssW)));
-	var lineH = Math.round(fontPx * 1.5);
+	var modal = $('#gameover');
+	modal.find('.go-title').text(title).css('color', color);
+	modal.find('.go-sub').text(sub);
 
-	ctx.font = 'bold ' + fontPx + 'px monospace';
+	// scores
+	var list = modal.find('.go-scores').empty();
+	var players = this._playerManager.getPlayers().slice().sort(function(a, b) { return b.getScore() - a.getScore(); });
 	for (var i = 0; i < players.length; i++) {
-		var player = players[i];
-		var hp = player.getHP();
-		var maxHp = Conf.playerMaxHp;
-		var name = player.getName() || ('P' + (i + 1));
-
-		var hpStr = '';
-		for (var j = 0; j < hp; j++) hpStr += '\u2665';      // ♥
-		for (var j = hp; j < maxHp; j++) hpStr += '\u2661';  // ♡
-
-		var text = name + ': ' + hpStr;
-		var yPos = 6 + fontPx + i * lineH;
-		ctx.fillStyle = 'rgba(0,0,0,0.55)';
-		ctx.fillRect(6, yPos - fontPx, ctx.measureText(text).width + 8, fontPx + 4);
-		ctx.fillStyle = player.getColor();
-		ctx.fillText(text, 10, yPos);
+		var li = $('<li></li>');
+		li.append($('<span class="dot"></span>').css('background', players[i].getColor()));
+		li.append($('<span class="name"></span>').text(players[i].getName()));
+		li.append($('<span class="score"></span>').text(players[i].getScore()));
+		list.append(li);
 	}
-}
+
+	var again = modal.find('#again_btn');
+	if (this._mode === GameModeSinglePlayer) {
+		again.text('Next round').prop('disabled', false).show();
+	} else if (this._playerManager.getPlayers().length < 2) {
+		again.hide();
+	} else {
+		again.text('Rematch').prop('disabled', false).show();
+	}
+	this.updateRematchStatus();
+
+	modal.addClass('show');
+	again.is(':visible') ? again.focus() : modal.find('#menu_btn').focus();
+};
+
+GameClass.prototype._bindOverlay = function() {
+	var self = this;
+
+	$('#again_btn').on('click', function() {
+		if (self._state !== GameStateRoundOver) return;
+		if (self._mode === GameModeSinglePlayer) {
+			self._playerManager.spawnAllPlayers();
+		} else {
+			$(this).prop('disabled', true).text('Waiting…');
+			self._playerManager.requestRematch();
+			self.updateRematchStatus();
+		}
+	});
+
+	$('#menu_btn').on('click', function() {
+		location.href = '../';
+	});
+};
 
 /**
- * Draw view update.
+ * Update the "x of y players want a rematch" line (MP).
  */
-GameClass.prototype.frame = function() {
-    this._view.update();
-    this._drawHUD();
+GameClass.prototype.updateRematchStatus = function() {
+	var el = $('#gameover .go-status');
+	if (this._mode !== GameModeMultiPlayer || this._state !== GameStateRoundOver) {
+		el.text('');
+		return;
+	}
+	var c = this._playerManager.rematchCount();
+	el.text(c[0] > 0 ? (c[0] + ' of ' + c[1] + ' players ready for a rematch') : '');
+};
 
-    // request new frame
-    requestAnimFrame(function() {
-        this.frame();
-    }.bind(this));
-}
+/**
+ * A player left during the game (MP).
+ */
+GameClass.prototype.playerLeft = function(player) {
+	this._view.removeEntity(player);
+	this.toast((player.getName() || 'A player') + ' left the game');
+	this.updateScoreboard();
+
+	if (this._mode === GameModeMultiPlayer && this._playerManager.getPlayers().length < 2) {
+		// nobody left to play against
+		window.clearTimeout(this._roundOverTimer);
+		this._state = GameStateRoundOver;
+		this._showCenter('');
+		this._showRoundOver(null);
+	} else if (this._state === GameStatePlaying) {
+		this._playerManager.checkGameStatus();
+	} else if (this._state === GameStateRoundOver && $('#gameover').hasClass('show')) {
+		this._showRoundOver(null);
+	}
+};
+
+/**
+ * Show a short notification.
+ */
+GameClass.prototype.toast = function(text) {
+	var t = $('#toast');
+	t.text(text).addClass('show');
+	window.clearTimeout(this._toastTimer);
+	this._toastTimer = window.setTimeout(function() { t.removeClass('show'); }, 3000);
+};
+
+/**
+ * Rebuild the scoreboard (names, health, rounds won).
+ */
+GameClass.prototype.updateScoreboard = function() {
+	var board = $('#scoreboard').empty();
+	if (!this._playerManager) return;
+
+	var local = this._playerManager.getLocalPlayer();
+	var players = this._playerManager.getPlayers();
+	for (var i = 0; i < players.length; i++) {
+		var p = players[i];
+		var card = $('<div class="sb-player"></div>');
+		card[0].style.setProperty('--pc', p.getColor());	// jQuery 2 can't set CSS variables
+		if (!p.getAlive()) card.addClass('dead');
+		if (this._mode === GameModeMultiPlayer && p === local) card.addClass('me');
+
+		var hp = $('<span class="sb-hp"></span>');
+		for (var j = 0; j < Conf.playerMaxHp; j++) {
+			hp.append($('<i></i>').toggleClass('on', j < p.getHP()));
+		}
+
+		card.append($('<span class="sb-name"></span>').text(p.getName()));
+		card.append(hp);
+		card.append($('<span class="sb-score" title="Rounds won"></span>').text(p.getScore()));
+		board.append(card);
+	}
+};

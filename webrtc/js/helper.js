@@ -9,15 +9,15 @@
  * Shuffles an array. Original by Ralf Beutler.
  * See http://www.brain4.de/programmierecke/js/arrayShuffle.php.
  */
-Array.prototype.shuffle = function() {
-  var tmp, rand;
-  for(var i =0; i < this.length; i++){
-    rand = Math.floor(Math.random() * this.length);
-    tmp = this[i]; 
-    this[i] = this[rand]; 
-    this[rand] = tmp;
+Object.defineProperty(Array.prototype, 'shuffle', {	// non-enumerable: keeps for..in loops clean
+  value: function() {
+    for (var i = this.length - 1; i > 0; i--) {	// Fisher-Yates
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = this[i]; this[i] = this[j]; this[j] = tmp;
+    }
+    return this;
   }
-}
+});
 
 /**
  * Will return the next animation frame function.

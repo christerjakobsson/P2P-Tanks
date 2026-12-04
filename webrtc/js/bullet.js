@@ -1,16 +1,11 @@
 /**
  * P2P-Tanks bullet entity.
- * A bullet fired by a tank that moves in a straight line and
- * damages players on collision.
+ * Moves in a straight line and damages tanks on collision. Hit detection
+ * (damage) is done only by the shooter's peer; remote bullets are visual.
  *
- * Based on original P2P-Bomberman framework by Markus Konrad.
+ * Based on the original P2P-Bomberman framework by Markus Konrad.
  */
 
-var BulletSpeed = 360;  // pixels per second (6 px/frame at 60 fps)
-
-/**
- * Inherit from EntityClass.
- */
 BulletClass.prototype = new EntityClass();
 BulletClass.prototype.parent = EntityClass.prototype;
 BulletClass.constructor = BulletClass;
@@ -21,24 +16,13 @@ function BulletClass() {
     this._active = true;
     this._playerManager = null;
     this._p2pComm = null;
-    this._color = 'yellow';
-    this._isLocal = true;  // only local bullets do hit detection
+    this._color = '#ffd27a';
+    this._isLocal = true;
     this._vx = 0;
     this._vy = 0;
-    this._lastMs = 0;
+    this._trail = [];
 }
 
-/**
- * Mark this bullet as fired by a remote player: it is only drawn,
- * hit detection is done by the shooter's peer.
- */
-BulletClass.prototype.setRemote = function() {
-    this._isLocal = false;
-};
-
-/**
- * Set up bullet references.
- */
 BulletClass.prototype.setup = function(viewRef, playerManagerRef, p2pCommRef) {
     this.parent.setup.call(this, viewRef);
     this._playerManager = playerManagerRef;
@@ -46,111 +30,123 @@ BulletClass.prototype.setup = function(viewRef, playerManagerRef, p2pCommRef) {
 };
 
 /**
- * Fire bullet from a player (position and angle based on player state).
+ * Mark this bullet as fired by a remote player (visual only).
+ */
+BulletClass.prototype.setRemote = function() {
+    this._isLocal = false;
+};
+
+/**
+ * Fire the bullet from the barrel of <player>.
  */
 BulletClass.prototype.fireFrom = function(player) {
     this._owner = player;
     this._angle = player.getOrientation();
     this._color = player.getColor();
 
-    // Start from the center of the tank
+    var m = player.muzzlePos();
+    var rad = this._angle * Math.PI / 180;
+    this._vx = -Math.cos(rad) * Conf.bulletSpeed;
+    this._vy = -Math.sin(rad) * Conf.bulletSpeed;
+
+    // start at the tank centre and check the path to the muzzle, so you
+    // can't shoot through a wall you are standing next to
     this.x = player.x + Conf.tankHalfSize;
     this.y = player.y + Conf.tankHalfSize;
+    if (!mapCellIsFree(m[0], m[1])) {
+        if (gameEffects) gameEffects.sparks(m[0], m[1], this._color);
+        return;
+    }
+    this.x = m[0];
+    this.y = m[1];
 
-    // Pre-calculate velocity components matching tank movement math
-    var rad = this._angle * Math.PI / 180;
-    this._vx = -Math.cos(rad) * BulletSpeed;
-    this._vy = -Math.sin(rad) * BulletSpeed;
-
-    this._lastMs = performance.now();
-    this._view.addEntity(this);
+    this._view.addEntityBeforeEntity(this, gameEffects);
 };
 
-/**
- * Draw (and update) the bullet each frame.
- */
-BulletClass.prototype.draw = function() {
+BulletClass.prototype.draw = function(dt) {
     if (!this._active) return;
+    dt = Math.min(dt || 0.016, 0.05);
 
-    // Move bullet based on elapsed time, so speed does not depend on the
-    // display refresh rate (many phones run at 90/120 Hz).
-    var now = performance.now();
-    var dt = Math.min((now - this._lastMs) / 1000, 0.05);
-    this._lastMs = now;
-    this.x += this._vx * dt;
-    this.y += this._vy * dt;
+    // move in two half steps to avoid tunnelling through tanks
+    for (var step = 0; step < 2; step++) {
+        this._trail.push([this.x, this.y]);
+        if (this._trail.length > 6) this._trail.shift();
 
-    // Check map bounds
-    if (this.x < 0 || this.x >= MapDimensions.w ||
-        this.y < 0 || this.y >= MapDimensions.h) {
-        this._destroy();
-        return;
+        this.x += this._vx * dt / 2;
+        this.y += this._vy * dt / 2;
+
+        if (this.x < 0 || this.x >= MapDimensions.w || this.y < 0 || this.y >= MapDimensions.h
+            || !mapCellIsFree(this.x, this.y)) {
+            if (gameEffects) gameEffects.sparks(this.x - this._vx * 0.01, this.y - this._vy * 0.01, this._color);
+            Sound.play('wall');
+            this._destroy();
+            return;
+        }
+
+        this._checkPlayerHits();
+        if (!this._active) return;
     }
 
-    // Check wall collision
-    if (!mapCellIsFree(Math.round(this.x), Math.round(this.y))) {
-        this._destroy();
-        return;
-    }
-
-    // Hit detection (damage only for local bullets to avoid double-counting)
-    this._checkPlayerHits();
-    if (!this._active) return;
-
-    // Draw bullet as a small colored circle
     var ctx = this._view._ctx;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, 4, 0, 2 * Math.PI);
+
+    // trail
+    for (var i = 0; i < this._trail.length; i++) {
+        var t = (i + 1) / this._trail.length;
+        ctx.globalAlpha = t * 0.35;
+        ctx.fillStyle = this._color;
+        ctx.beginPath();
+        ctx.arc(this._trail[i][0], this._trail[i][1], 1.5 + t * 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // glow + core
     ctx.fillStyle = this._color;
+    ctx.globalAlpha = 0.35;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 1.6, 0, Math.PI * 2);
     ctx.fill();
 };
 
 /**
- * Check whether the bullet has hit any living player (excluding the owner).
+ * Check whether the bullet has hit a living tank (other than its owner).
  */
 BulletClass.prototype._checkPlayerHits = function() {
     var players = this._playerManager.getPlayers();
     for (var i = 0; i < players.length; i++) {
         var player = players[i];
-        if (!player.getAlive()) continue;
-        if (player === this._owner) continue;
+        if (!player.getAlive() || player === this._owner) continue;
 
-        // Distance from bullet center to tank center
-        var playerCenterX = player.x + Conf.tankHalfSize;
-        var playerCenterY = player.y + Conf.tankHalfSize;
-        var dx = this.x - playerCenterX;
-        var dy = this.y - playerCenterY;
-        var dist = Math.sqrt(dx * dx + dy * dy);
+        var dx = this.x - (player.x + Conf.tankHalfSize);
+        var dy = this.y - (player.y + Conf.tankHalfSize);
+        if (dx * dx + dy * dy >= Conf.bulletHitRadius * Conf.bulletHitRadius) continue;
 
-        if (dist < Conf.bulletHitRadius) {
-            if (!this._isLocal) {   // remote bullet: just disappear
-                this._destroy();
-                return;
-            }
-
-            // Tell this player it was hit
-            player.hit();
-
-            if (gameMode === GameModeMultiPlayer &&
-                player.getType() === PlayerTypeRemote &&
-                this._p2pComm) {
-                // Notify the remote peer that their tank was hit
-                var msg = {
-                    type: MsgTypePlayerHit,
-                    id: player.getId()
-                };
-                this._p2pComm.sendAll(msg);
-            }
-
+        if (!this._isLocal || (window.game && !game.isPlaying())) {
+            // remote bullet (the shooter decides about damage) or round already over
+            if (gameEffects) gameEffects.sparks(this.x, this.y, this._color);
             this._destroy();
             return;
         }
+
+        player.hit();
+
+        if (gameMode === GameModeMultiPlayer && player.getType() === PlayerTypeRemote && this._p2pComm) {
+            this._p2pComm.sendAll({type: MsgTypePlayerHit, id: player.getId()});
+        }
+
+        this._destroy();
+        return;
     }
 };
 
-/**
- * Deactivate and remove the bullet from the view.
- */
 BulletClass.prototype._destroy = function() {
     this._active = false;
     this._view.removeEntity(this);

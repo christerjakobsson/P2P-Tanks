@@ -1,8 +1,9 @@
 /**
  * P2P-Tanks map class.
- * Tile-based 20×20 map with border walls and interior obstacles.
+ * Tile-based 20x20 arena. The static parts (floor and walls) are rendered
+ * once into an offscreen canvas and blitted every frame.
  *
- * Based on original P2P-Bomberman framework by Markus Konrad.
+ * Based on the original P2P-Bomberman framework by Markus Konrad.
  */
 
 /** Tile dimensions */
@@ -10,62 +11,48 @@ var MapTileSize = 32;   // pixels per tile
 var MapTilesX   = 20;   // number of tile columns
 var MapTilesY   = 20;   // number of tile rows
 
-/** Canvas pixel dimensions (kept for boundary checks) */
+/** Logical pixel dimensions of the arena */
 var MapDimensions = {
     w: MapTilesX * MapTileSize,   // 640
     h: MapTilesY * MapTileSize    // 640
 };
 
-/** Cell-type colours */
-var MapColors = {};
-MapColors['X'] = '#555555';   // wall (solid grey)
-MapColors[' '] = '#1a1a2e';   // free space (dark navy)
-
 /**
- * Build the 20×20 tile map.
- *   'X' = impassable wall
- *   ' ' = free space
- *   'P' = player spawn point (also free)
+ * Arena layout:
+ *   'X' = wall, '.' = floor, 'P' = spawn point (floor)
  */
+var MapLayout = [
+    'XXXXXXXXXXXXXXXXXXXX',
+    'XP................PX',
+    'X..................X',
+    'X..XXX........XXX..X',
+    'X..X............X..X',
+    'X.......XXXX.......X',
+    'X..................X',
+    'X...X..........X...X',
+    'X...X...X..X...X...X',
+    'X.......X..X.......X',
+    'X.......X..X.......X',
+    'X...X...X..X...X...X',
+    'X...X..........X...X',
+    'X..................X',
+    'X.......XXXX.......X',
+    'X..X............X..X',
+    'X..XXX........XXX..X',
+    'X..................X',
+    'XP................PX',
+    'XXXXXXXXXXXXXXXXXXXX'
+];
+
 var MapData = new Array(MapTilesX * MapTilesY);
-
-// Fill everything with free space
-for (var _mi = 0; _mi < MapData.length; _mi++) {
-    MapData[_mi] = ' ';
-}
-
-// Border walls
-for (var _my = 0; _my < MapTilesY; _my++) {
-    for (var _mx = 0; _mx < MapTilesX; _mx++) {
-        if (_mx === 0 || _my === 0 || _mx === MapTilesX - 1 || _my === MapTilesY - 1) {
-            MapData[_my * MapTilesX + _mx] = 'X';
+(function() {
+    for (var y = 0; y < MapTilesY; y++) {
+        for (var x = 0; x < MapTilesX; x++) {
+            var c = MapLayout[y].charAt(x);
+            MapData[y * MapTilesX + x] = (c === '.') ? ' ' : c;
         }
     }
-}
-
-// Interior obstacle clusters (4-corner groups + central cross)
-var _wallTiles = [
-    // top-left cluster
-    [3,3],[4,3],[3,4],[4,4],
-    // top-right cluster
-    [15,3],[16,3],[15,4],[16,4],
-    // bottom-left cluster
-    [3,15],[4,15],[3,16],[4,16],
-    // bottom-right cluster
-    [15,15],[16,15],[15,16],[16,16],
-    // central cross
-    [9,8],[10,8],[9,11],[10,11],
-    [8,9],[8,10],[11,9],[11,10]
-];
-for (var _wi = 0; _wi < _wallTiles.length; _wi++) {
-    MapData[_wallTiles[_wi][1] * MapTilesX + _wallTiles[_wi][0]] = 'X';
-}
-
-// Spawn points – one at each inner corner
-MapData[1  * MapTilesX + 1]               = 'P';   // top-left
-MapData[1  * MapTilesX + (MapTilesX - 2)] = 'P';   // top-right
-MapData[(MapTilesY - 2) * MapTilesX + 1]               = 'P';   // bottom-left
-MapData[(MapTilesY - 2) * MapTilesX + (MapTilesX - 2)] = 'P';   // bottom-right
+})();
 
 /**
  * Return the tile type at PIXEL position (pixelX, pixelY).
@@ -86,6 +73,14 @@ function mapCellIsFree(pixelX, pixelY) {
 }
 
 /**
+ * Return true when a square of half size <r> around (cx, cy) is free of walls.
+ */
+function mapAreaIsFree(cx, cy, r) {
+    return mapCellIsFree(cx - r, cy - r) && mapCellIsFree(cx + r, cy - r)
+        && mapCellIsFree(cx - r, cy + r) && mapCellIsFree(cx + r, cy + r);
+}
+
+/**
  * Set the tile under PIXEL position (pixelX, pixelY) to type <t>.
  */
 function mapCellSet(pixelX, pixelY, t) {
@@ -94,6 +89,11 @@ function mapCellSet(pixelX, pixelY, t) {
     if (tx >= 0 && tx < MapTilesX && ty >= 0 && ty < MapTilesY) {
         MapData[ty * MapTilesX + tx] = t;
     }
+}
+
+function _isWall(x, y) {
+    if (x < 0 || y < 0 || x >= MapTilesX || y >= MapTilesY) return true;
+    return MapData[y * MapTilesX + x] === 'X';
 }
 
 /**
@@ -107,8 +107,10 @@ MapClass.constructor = MapClass;
  */
 function MapClass() {
     this._p2pComm = null;
+    this._cache = null;         // offscreen canvas with floor + walls
+    this._cacheScale = 0;
 
-    // Collect spawn points (stored as pixel top-left coordinates of the tile)
+    // Collect spawn points (pixel top-left coordinates of the tile)
     this._spawnPoints = [];
     for (var my = 0; my < MapTilesY; my++) {
         for (var mx = 0; mx < MapTilesX; mx++) {
@@ -135,30 +137,126 @@ MapClass.prototype.getSpawnPoints = function() {
 };
 
 /**
- * Draw the tile map.
+ * Render floor and walls into an offscreen canvas at the view's scale.
  */
-MapClass.prototype.draw = function() {
-    var ctx = this._view._ctx;
+MapClass.prototype._renderCache = function(scale) {
+    var c = document.createElement('canvas');
+    c.width = Math.round(MapDimensions.w * scale);
+    c.height = Math.round(MapDimensions.h * scale);
+    var ctx = c.getContext('2d');
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-    // Background fill
-    ctx.fillStyle = MapColors[' '];
+    var T = MapTileSize;
+    var x, y;
+
+    // floor: subtle checker pattern
+    for (y = 0; y < MapTilesY; y++) {
+        for (x = 0; x < MapTilesX; x++) {
+            ctx.fillStyle = ((x + y) % 2 === 0) ? '#16202b' : '#18232f';
+            ctx.fillRect(x * T, y * T, T, T);
+        }
+    }
+
+    // floor: grid lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (x = 0; x <= MapTilesX; x++) { ctx.moveTo(x * T + 0.5, 0); ctx.lineTo(x * T + 0.5, MapDimensions.h); }
+    for (y = 0; y <= MapTilesY; y++) { ctx.moveTo(0, y * T + 0.5); ctx.lineTo(MapDimensions.w, y * T + 0.5); }
+    ctx.stroke();
+
+    // spawn pads
+    for (var i = 0; i < this._spawnPoints.length; i++) {
+        var sp = this._spawnPoints[i];
+        ctx.strokeStyle = 'rgba(120, 200, 255, 0.18)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(sp[0] + T / 2, sp[1] + T / 2, 12, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+
+    // wall shadows (cast to the bottom right)
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    for (y = 0; y < MapTilesY; y++) {
+        for (x = 0; x < MapTilesX; x++) {
+            if (_isWall(x, y)) ctx.fillRect(x * T + 5, y * T + 5, T, T);
+        }
+    }
+
+    // walls
+    for (y = 0; y < MapTilesY; y++) {
+        for (x = 0; x < MapTilesX; x++) {
+            if (!_isWall(x, y)) continue;
+
+            var border = (x === 0 || y === 0 || x === MapTilesX - 1 || y === MapTilesY - 1);
+            var px = x * T, py = y * T;
+
+            // body
+            var g = ctx.createLinearGradient(px, py, px, py + T);
+            if (border) {
+                g.addColorStop(0, '#2c3644');
+                g.addColorStop(1, '#222a35');
+            } else {
+                g.addColorStop(0, '#4a5a6e');
+                g.addColorStop(1, '#3a4757');
+            }
+            ctx.fillStyle = g;
+            ctx.fillRect(px, py, T, T);
+
+            // bevel: light on exposed top/left edges, dark on bottom/right edges
+            ctx.fillStyle = border ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.16)';
+            if (!_isWall(x, y - 1)) ctx.fillRect(px, py, T, 3);
+            if (!_isWall(x - 1, y)) ctx.fillRect(px, py, 3, T);
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            if (!_isWall(x, y + 1)) ctx.fillRect(px, py + T - 3, T, 3);
+            if (!_isWall(x + 1, y)) ctx.fillRect(px + T - 3, py, 3, T);
+
+            // rivets on inner walls
+            if (!border) {
+                ctx.fillStyle = 'rgba(0,0,0,0.25)';
+                ctx.fillRect(px + 7, py + 7, 3, 3);
+                ctx.fillRect(px + T - 10, py + 7, 3, 3);
+                ctx.fillRect(px + 7, py + T - 10, 3, 3);
+                ctx.fillRect(px + T - 10, py + T - 10, 3, 3);
+            }
+        }
+    }
+
+    // vignette
+    var v = ctx.createRadialGradient(MapDimensions.w / 2, MapDimensions.h / 2, MapDimensions.w * 0.3,
+                                     MapDimensions.w / 2, MapDimensions.h / 2, MapDimensions.w * 0.75);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(0,0,0,0.35)');
+    ctx.fillStyle = v;
     ctx.fillRect(0, 0, MapDimensions.w, MapDimensions.h);
 
-    // Draw wall and upgrade tiles
+    this._cache = c;
+    this._cacheScale = scale;
+};
+
+/**
+ * Draw the arena.
+ */
+MapClass.prototype.draw = function() {
+    var view = this._view;
+    if (!this._cache || this._cacheScale !== view.scale) {
+        this._renderCache(view.scale);
+    }
+
+    view._ctx.drawImage(this._cache, 0, 0, MapDimensions.w, MapDimensions.h);
+
+    // dynamic tiles (upgrades)
     for (var my = 0; my < MapTilesY; my++) {
         for (var mx = 0; mx < MapTilesX; mx++) {
-            var cellType = MapData[my * MapTilesX + mx];
-            if (cellType === 'X') {
-                this._view.drawCell(mx, my, MapColors['X']);
-            } else if (cellType === 'U') {
-                this._view.drawUpgradeItem(mx, my, 4, 'yellow');
+            if (MapData[my * MapTilesX + mx] === 'U') {
+                view.drawUpgradeItem(mx, my, 6, '#ffd84a');
             }
         }
     }
 };
 
 /**
- * P2P handler for MsgTypePlayerUpgrade – mark a tile as an upgrade item.
+ * P2P handler for MsgTypePlayerUpgrade - mark a tile as an upgrade item.
  */
 MapClass.prototype.receivedUpgradeMsg = function(conn, msg) {
     mapCellSet(msg.pos[0], msg.pos[1], 'U');

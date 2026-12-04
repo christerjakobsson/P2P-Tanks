@@ -1,125 +1,158 @@
-<!DOCTYPE HTML> 
-<html lang="en"> 
+<!DOCTYPE html>
+<html lang="en">
 <head>
-<title>P2P Tanks</title>
-<meta http-equiv="Content-Type" content="text/html; charset=utf-8"> 
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<title>Play – P2P Tanks</title>
+<meta name="description" content="Fast-paced tank battles in your browser. Local duels and online multiplayer.">
+<meta name="theme-color" content="#090d13">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta http-equiv="Content-Language" content="en-us"> 
-<meta http-equiv="cache-control" content="max-age=0">
-<meta http-equiv="cache-control" content="no-cache">
-<meta http-equiv="expires" content="0">
-<meta http-equiv="expires" content="Tue, 01 Jan 1980 1:00:00 GMT">
-<meta http-equiv="pragma" content="no-cache">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/tanks.css">
 
-<link rel="stylesheet" type="text/css" href="css/bomberman.css">
+<script src="js/lib/jquery-2.0.2.min.js"></script>
+<script src="js/conf.js"></script>
+<script src="js/helper.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/tanks.js"></script>
+<script src="js/game.js"></script>
+<script src="js/p2p_comm.js"></script>
+<script src="js/entity.js"></script>
+<script src="js/map.js"></script>
+<script src="js/view.js"></script>
+<script src="js/effects.js"></script>
+<script src="js/player.js"></script>
+<script src="js/player_manager.js"></script>
+<script src="js/bullet.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/touch.js"></script>
+<script src="js/lounge.js"></script>
+</head>
 
-<style>
-  #gameover {
-    display: none;
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    background: rgba(0,0,0,0.85);
-    color: gold;
-    font: bold 2.5em sans-serif;
-    padding: 0.6em 1.2em;
-    border: 3px solid gold;
-    border-radius: 8px;
-    z-index: 10;
-    text-align: center;
-  }
-  #game { position: relative; }
-  #gameover .again_btn {
-    display: block;
-    margin: 0.6em auto 0;
-    font: bold 0.5em sans-serif;
-    padding: 0.5em 1.2em;
-    min-height: 44px;
-    background: gold;
-    color: black;
-    border: 0;
-    border-radius: 6px;
-  }
-</style>
+<body onload="init('lounge')">
 
-<script type="text/javascript" src="js/lib/jquery-2.0.2.min.js"></script>
-<script type="text/javascript" src="js/lib/jquery.hotkeys.js"></script>
+<header class="topbar">
+	<div class="container">
+		<a class="brand" href="../" aria-label="P2P Tanks home">
+			<img src="images/icon.svg" alt="" width="34" height="34">
+			<span>P2P <b>Tanks</b></span>
+		</a>
+		<nav class="nav">
+			<a class="nav-link" href="../#how">How to play</a>
+			<button id="mute_btn" class="icon-btn" type="button" aria-label="Toggle sound">
+				<svg class="ico-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>
+				<svg class="ico-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>
+			</button>
+		</nav>
+	</div>
+</header>
 
-<!-- FULL SOURCES FOR DEVELOPMENT: -->
-<script type="text/javascript" src="js/tanks.js"></script>
-<script type="text/javascript" src="js/conf.js"></script>
-<script type="text/javascript" src="js/helper.js"></script>
-<script type="text/javascript" src="js/game.js"></script>
-<script type="text/javascript" src="js/p2p_comm.js"></script>
-<script type="text/javascript" src="js/entity.js"></script>
-<script type="text/javascript" src="js/player.js"></script>
-<script type="text/javascript" src="js/player_manager.js"></script>
-<script type="text/javascript" src="js/lounge.js"></script>
-<script type="text/javascript" src="js/view.js"></script>
-<script type="text/javascript" src="js/map.js"></script>
-<script type="text/javascript" src="js/bomb.js"></script>	
-<script type="text/javascript" src="js/bullet.js"></script>	
-<script type="text/javascript" src="js/controls.js"></script>	
-<script type="text/javascript" src="js/touch.js"></script>
+<main class="page">
+	<div class="container">
 
-</head> 
- 
-<body onload="init('lounge')"> 
+		<section id="lounge">
 
-<div id="main">
-	<h1>P2P Tanks</h1>
-	
-	<div id="lounge">
-		<h2>Controls</h2>
+			<!-- Hotseat -->
+			<div id="singleplayer_conf">
+				<div class="card">
+					<span class="eyebrow">Local duel</span>
+					<h1>Two tanks, one screen</h1>
+					<p class="muted">Grab a friend and sit side by side. First to destroy the other tank wins the round.</p>
 
-		<p class="touch_only">Touch: drag the <strong>joystick</strong> up/down to drive and left/right to turn. Hold <strong>FIRE</strong> to shoot.
-			In Hotseat mode on one phone, Player 2 uses the pad on the opposite side of the screen.</p>
+					<div class="controls-list keyboard_only">
+						<div>
+							<div class="who"><i style="background:#f5b83d"></i>Player 1</div>
+							<div class="control-row"><span class="keys"><kbd>&uarr;</kbd><kbd>&darr;</kbd></span> Drive</div>
+							<div class="control-row"><span class="keys"><kbd>&larr;</kbd><kbd>&rarr;</kbd></span> Turn</div>
+							<div class="control-row"><span class="keys"><kbd>B</kbd></span> Fire</div>
+						</div>
+						<div>
+							<div class="who"><i style="background:#3d9df5"></i>Player 2</div>
+							<div class="control-row"><span class="keys"><kbd>W</kbd><kbd>S</kbd></span> Drive</div>
+							<div class="control-row"><span class="keys"><kbd>A</kbd><kbd>D</kbd></span> Turn</div>
+							<div class="control-row"><span class="keys"><kbd>X</kbd></span> Fire</div>
+						</div>
+					</div>
 
-		<ul class="keyboard_only">
-			<li><strong>Player 1 (Arrow keys):</strong> ← → to rotate, ↑ ↓ to move, <kbd>B</kbd> to shoot.</li>
-			<li><strong>Player 2 / Hotseat (WSAD):</strong> A D to rotate, W S to move, <kbd>X</kbd> to shoot.</li>
-			<li>In <em>Multiplayer (Online)</em> mode both players share arrow keys.</li>
-		</ul>
+					<div class="touch_only">
+						<p class="muted">Each player gets a <strong>joystick</strong> (drive and turn) and a <strong>FIRE</strong> button on their side of the screen. Player 2 sits opposite.</p>
+					</div>
 
-		<div id="multiplayer_conf">
-			<h2>Your player</h2>
+					<button id="singleplayer_start_btn" class="btn btn-primary btn-lg btn-block" type="button">Start battle</button>
+				</div>
+			</div>
 
-			<p>Player ID: <span id="player_id"></span> <em>(<span id="player_conn_status" class="status_unknown">wait...</span>)</em></p>
+			<!-- Online -->
+			<div id="multiplayer_conf">
+				<div class="card">
+					<span class="eyebrow">Online battle</span>
+					<h1 id="mp_title">Battle room</h1>
+					<p><span id="player_conn_status" class="pill status_unknown">Connecting…</span></p>
 
-			<p id="invite" style="display:none">
-				<button id="invite_btn" type="button">Invite a friend (share link)</button>
-				<span id="invite_status"></span>
+					<div class="room-code-box">
+						<div>
+							<span class="label">Room code</span>
+							<span id="player_id">······</span>
+						</div>
+						<button id="copy_code_btn" class="btn btn-ghost" type="button" disabled>Copy</button>
+					</div>
+					<div class="invite-row">
+						<button id="invite_btn" class="btn btn-secondary" type="button" disabled>Invite a friend</button>
+					</div>
+				</div>
+
+				<div class="card">
+					<form id="save_player_form" action="#" autocomplete="off">
+						<label class="field">
+							<span>Your name</span>
+							<input id="name" class="input" name="name" type="text" maxlength="20" value="" disabled spellcheck="false" autocapitalize="words">
+						</label>
+						<label class="toggle">
+							<span id="ready_label">I’m ready</span>
+							<input id="ready" name="ready" value="ready" type="checkbox" disabled>
+							<span class="track" aria-hidden="true"></span>
+						</label>
+					</form>
+				</div>
+
+				<div class="card" id="playerlist">
+					<h2>Players <span id="player_count">1 / 4</span></h2>
+					<ul></ul>
+					<p id="lobby_hint">Waiting for an opponent. Share the invite link or the room code.</p>
+				</div>
+			</div>
+		</section>
+
+		<section id="game">
+			<div id="scoreboard"></div>
+			<div class="stage">
+				<canvas id="canvas" width="640" height="640" aria-label="Game arena"></canvas>
+				<div id="countdown" aria-live="polite"></div>
+				<div id="gameover" role="dialog" aria-modal="true" aria-labelledby="go_title">
+					<div class="modal card">
+						<div class="go-title" id="go_title"></div>
+						<div class="go-sub"></div>
+						<ul class="go-scores"></ul>
+						<p class="go-status"></p>
+						<div class="go-actions">
+							<button id="again_btn" class="btn btn-primary btn-lg" type="button">Next round</button>
+							<button id="menu_btn" class="btn btn-ghost" type="button">Main menu</button>
+						</div>
+					</div>
+				</div>
+			</div>
+			<p class="game-help keyboard_only">
+				Player 1: <kbd>&larr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> + <kbd>B</kbd>
+				<span class="hotseat-only">&nbsp;·&nbsp; Player 2: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> + <kbd>X</kbd></span>
 			</p>
+		</section>
 
-			<form id="save_player_form" action="#">
-				<label for="name">Name:</label> <input id="name" name="name" type="text" value="" disabled="disabled"><br>
-				<br>
-				<label for="ready">Are you ready?</label> <input id="ready" name="ready" value="ready" type="checkbox"><br>
-			</form>
-		</div>
-		<div id="singleplayer_conf">
-			<input id="singleplayer_start_btn" type="button" value="Start Hotseat Game!">
-		</div>
 	</div>
+</main>
 
-	<div id="game">
-		<canvas style="border: 1px solid white" id="canvas" width="640" height="640"></canvas>
-		<div id="gameover"></div>
-	</div>
+<div id="toast" role="status" aria-live="polite"></div>
 
-	<div id="playerlist">
-		<h2>Players</h2>
-
-		<ul>
-
-		</ul>
-	</div>
-</div>
-
-</body> 
-
-</html> 
+</body>
+</html>

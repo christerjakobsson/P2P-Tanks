@@ -1,53 +1,199 @@
 <!DOCTYPE html>
-<html>
-<head lang="en">
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Tank game with WebRTC or Websockets</title>
-    <style>
-        a:link {
-            font-weight: bold;
-            font-size: 150%;
-            color: #ff0000;
-        }
-        a:visited { color: #B22222; }
-        a:hover { font-size:200%; }
-
-        html, body { height: 100%; margin: 0; }
-
-        body {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 1em;
-            box-sizing: border-box;
-        }
-
-        div {
-            text-align: center;
-            line-height: 2.2;
-        }
-
-        .button {
-            font: bold 11px Arial;
-            text-decoration: none;
-            background-color: black;
-            color: #333333;
-            padding: 2px 6px 2px 6px;
-            border-top: 1px solid #CCCCCC;
-            border-right: 1px solid #333333;
-            border-bottom: 1px solid #333333;
-            border-left: 1px solid #CCCCCC;
-        }
-    </style>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>P2P Tanks – Free multiplayer tank battles in your browser</title>
+<meta name="description" content="Fast-paced top-down tank battles. Duel a friend on one device or battle up to four players online. No download, no account. Works on desktop and mobile.">
+<meta name="theme-color" content="#090d13">
+<meta property="og:title" content="P2P Tanks">
+<meta property="og:description" content="Free multiplayer tank battles in your browser – on desktop and mobile.">
+<meta property="og:type" content="website">
+<link rel="icon" href="webrtc/images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="webrtc/css/tanks.css">
 </head>
 <body>
-<div>
-    <a href="webrtc/webretc_tanks_index.html" class="button">WebRTC version</a> <br> <br>
-    <a href="websockets/websocket_tanks_index.html" class="button">Websocket version</a> <br> <br>
-    <a href="working_bomberman/index.html" class="button">Bomberman Example</a> <br> <br>
-    <a href="chat-ex.html" class="button">Chat Example</a>
 
-</div>
+<header class="topbar">
+	<div class="container">
+		<a class="brand" href="./" aria-label="P2P Tanks home">
+			<img src="webrtc/images/icon.svg" alt="" width="34" height="34">
+			<span>P2P <b>Tanks</b></span>
+		</a>
+		<nav class="nav">
+			<a class="nav-link" href="#how">How to play</a>
+			<a class="nav-link" href="#controls">Controls</a>
+			<a class="btn btn-primary" href="#play">Play</a>
+		</nav>
+	</div>
+</header>
+
+<main>
+	<section class="hero">
+		<div class="container">
+			<div>
+				<span class="eyebrow">Free browser game</span>
+				<h1>Tank battles, <span>right in your browser.</span></h1>
+				<p class="lead">Duel a friend on the same device or battle up to four players online. Drive, aim and outsmart your opponents in a fast-paced arena.</p>
+				<div class="cta">
+					<a class="btn btn-primary btn-lg" href="#play">Play now</a>
+					<a class="btn btn-ghost btn-lg" href="#how">How it works</a>
+				</div>
+				<div class="badges">
+					<span>No download</span>
+					<span>No account</span>
+					<span>Desktop &amp; mobile</span>
+				</div>
+			</div>
+
+			<div class="hero-art" aria-hidden="true">
+				<svg viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg">
+					<defs>
+						<pattern id="floor" width="32" height="32" patternUnits="userSpaceOnUse">
+							<rect width="32" height="32" fill="#16202b"/>
+							<rect width="16" height="16" fill="#18232f"/>
+							<rect x="16" y="16" width="16" height="16" fill="#18232f"/>
+							<path d="M32 0H0V32" fill="none" stroke="rgba(255,255,255,.04)"/>
+						</pattern>
+						<linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+							<stop offset="0" stop-color="#4a5a6e"/><stop offset="1" stop-color="#3a4757"/>
+						</linearGradient>
+						<radialGradient id="vig" cx="50%" cy="50%" r="70%">
+							<stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".45"/>
+						</radialGradient>
+						<g id="tank">
+							<rect x="-15" y="-15" width="30" height="8" rx="3" fill="#15191e"/>
+							<rect x="-15" y="7" width="30" height="8" rx="3" fill="#15191e"/>
+							<rect x="-12" y="-9" width="24" height="18" rx="4"/>
+							<rect x="2" y="-2.5" width="17" height="5" fill="rgba(0,0,0,.35)"/>
+							<circle cx="-1" r="7" fill="rgba(0,0,0,.15)"/>
+							<circle cx="-3" cy="-2" r="2.5" fill="rgba(255,255,255,.3)"/>
+						</g>
+					</defs>
+					<rect width="320" height="320" fill="url(#floor)"/>
+					<g fill="rgba(0,0,0,.35)">
+						<rect x="69" y="69" width="64" height="32"/><rect x="69" y="101" width="32" height="32"/>
+						<rect x="197" y="197" width="32" height="64"/><rect x="165" y="229" width="32" height="32"/>
+						<rect x="133" y="133" width="64" height="32"/>
+					</g>
+					<g fill="url(#wall)">
+						<rect x="64" y="64" width="64" height="32"/><rect x="64" y="96" width="32" height="32"/>
+						<rect x="192" y="192" width="32" height="64"/><rect x="160" y="224" width="32" height="32"/>
+						<rect x="128" y="128" width="64" height="32"/>
+					</g>
+					<g fill="rgba(255,255,255,.14)">
+						<rect x="64" y="64" width="64" height="3"/><rect x="64" y="64" width="3" height="64"/>
+						<rect x="192" y="192" width="32" height="3"/><rect x="128" y="128" width="64" height="3"/>
+					</g>
+					<use href="#tank" transform="translate(70 250) rotate(-45) scale(1.3)" fill="#f5b83d"/>
+					<use href="#tank" transform="translate(250 70) rotate(135) scale(1.3)" fill="#3d9df5"/>
+					<g class="shot"><circle cx="92" cy="228" r="7" fill="#f5b83d" opacity=".35"/><circle cx="92" cy="228" r="3.5" fill="#f5b83d"/><circle cx="92" cy="228" r="1.6" fill="#fff"/></g>
+					<g class="shot2"><circle cx="228" cy="92" r="7" fill="#3d9df5" opacity=".35"/><circle cx="228" cy="92" r="3.5" fill="#3d9df5"/><circle cx="228" cy="92" r="1.6" fill="#fff"/></g>
+					<rect width="320" height="320" fill="url(#vig)"/>
+				</svg>
+			</div>
+		</div>
+	</section>
+
+	<section class="section" id="play">
+		<div class="container">
+			<div class="section-head">
+				<h2>Choose your battle</h2>
+				<p>Play together on one screen, or send a link and fight online.</p>
+			</div>
+
+			<div class="modes">
+				<div class="card mode">
+					<div class="mode-icon">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+					</div>
+					<h3>Local duel</h3>
+					<p>Two players on one computer, phone or tablet. Perfect for a quick match side by side.</p>
+					<div class="meta">2 players · same device</div>
+					<a class="btn btn-primary btn-block" href="webrtc/game.html?mode=0">Start local duel</a>
+				</div>
+
+				<div class="card mode">
+					<div class="mode-icon blue">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>
+					</div>
+					<h3>Create online room</h3>
+					<p>Open a room and invite friends with a link. Everyone plays on their own device.</p>
+					<div class="meta">2–4 players · online</div>
+					<a class="btn btn-secondary btn-block" href="webrtc/game.html?mode=1">Create room</a>
+				</div>
+
+				<div class="card mode">
+					<div class="mode-icon green">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>
+					</div>
+					<h3>Join a room</h3>
+					<p>Got a room code from a friend? Enter it here, or just open the invite link they sent you.</p>
+					<form action="webrtc/game.html" method="get">
+						<input type="hidden" name="mode" value="1">
+						<label class="sr-only" for="join_id">Room code</label>
+						<input id="join_id" class="input" name="join_id" type="text" placeholder="Room code, e.g. p4k2x9ab" required autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false">
+						<button class="btn btn-secondary btn-block" type="submit">Join room</button>
+					</form>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<section class="section" id="how">
+		<div class="container">
+			<div class="section-head">
+				<h2>How to play</h2>
+				<p>Easy to learn, hard to master.</p>
+			</div>
+			<div class="steps">
+				<div class="card step">
+					<div class="num">1</div>
+					<h3>Pick a mode</h3>
+					<p>Play a local duel, or create a room and share the invite link with your friends.</p>
+				</div>
+				<div class="card step">
+					<div class="num">2</div>
+					<h3>Get ready</h3>
+					<p>When everybody is ready the countdown starts. Each tank has five hit points.</p>
+				</div>
+				<div class="card step">
+					<div class="num">3</div>
+					<h3>Last tank standing</h3>
+					<p>Use the walls for cover, outmanoeuvre your opponents and be the last one alive.</p>
+				</div>
+			</div>
+
+			<div class="controls-grid" id="controls">
+				<div class="card">
+					<h3>Player 1 · keyboard</h3>
+					<div class="control-row"><span class="keys"><kbd>&uarr;</kbd><kbd>&darr;</kbd></span> Drive forward / back</div>
+					<div class="control-row"><span class="keys"><kbd>&larr;</kbd><kbd>&rarr;</kbd></span> Turn</div>
+					<div class="control-row"><span class="keys"><kbd>B</kbd></span> Fire</div>
+				</div>
+				<div class="card">
+					<h3>Player 2 · keyboard</h3>
+					<div class="control-row"><span class="keys"><kbd>W</kbd><kbd>S</kbd></span> Drive forward / back</div>
+					<div class="control-row"><span class="keys"><kbd>A</kbd><kbd>D</kbd></span> Turn</div>
+					<div class="control-row"><span class="keys"><kbd>X</kbd></span> Fire</div>
+				</div>
+				<div class="card">
+					<h3>Touch screen</h3>
+					<div class="control-row"><span class="keys"><span class="kbd">&#9711;</span></span> Joystick: drive and turn</div>
+					<div class="control-row"><span class="keys"><span class="kbd">FIRE</span></span> Hold to shoot</div>
+					<div class="control-row"><span class="keys"><span class="kbd">&#8635;</span></span> Portrait or landscape</div>
+				</div>
+			</div>
+		</div>
+	</section>
+</main>
+
+<footer class="footer">
+	<div class="container">
+		<span>&copy; P2P Tanks</span>
+		<span>Based on P2P-Bomberman by Markus Konrad · Runs on Cloudflare Workers</span>
+	</div>
+</footer>
+
 </body>
 </html>

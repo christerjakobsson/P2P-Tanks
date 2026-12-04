@@ -1,5 +1,5 @@
 /**
- * P2P-Bomberman main file.
+ * P2P-Tanks main file.
  * Handles game start and stuff.
 
  * Author: Markus Konrad <post@mkonrad.net>
@@ -30,31 +30,51 @@ function init(module) {
  *  Load the lounge.
  */
 function loadLounge() {
-    console.log('Loading lounge...');
+    setupMuteButton();
 
-    // set the main variables gameMode & joinId
+    gameMode = parseInt(getURLParamByName('mode'), 10);
 
-    gameMode = parseInt(getURLParamByName('mode'));
-
-    var joinIdStr = getURLParamByName('join_id');
-    if (joinIdStr === undefined || joinIdStr === '') {
+    var joinIdStr = $.trim(getURLParamByName('join_id') || '');
+    if (joinIdStr === '') {
         joinId = 0;
     } else {
         joinId = joinIdStr;
         gameMode = GameModeMultiPlayer; // must be MP!
     }
 
-    // start the game lounge
+    if (gameMode !== GameModeSinglePlayer && gameMode !== GameModeMultiPlayer) {
+        location.replace('../#play');   // no mode chosen: back to the start page
+        return;
+    }
+
+    $('body').addClass(gameMode === GameModeMultiPlayer ? 'mode-mp' : 'mode-hotseat');
+
     lounge = new LoungeClass(gameMode);
     lounge.setup(joinId);
+}
+
+/**
+ * Sound on/off button in the top bar.
+ */
+function setupMuteButton() {
+    var btn = $('#mute_btn');
+    var render = function() {
+        btn.toggleClass('muted', Sound.muted)
+           .attr('aria-pressed', Sound.muted ? 'true' : 'false')
+           .attr('title', Sound.muted ? 'Sound off' : 'Sound on');
+    };
+    btn.on('click', function() {
+        Sound.setMuted(!Sound.muted);
+        render();
+        btn.blur();
+    });
+    render();
 }
 
 /**
  *  Load the game itself.
  */
 function loadGame() {
-    console.log('Loading game...');
-
     postGameStartCallback.fn.call(postGameStartCallback.obj);
 }
 
